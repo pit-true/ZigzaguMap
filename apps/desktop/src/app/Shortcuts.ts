@@ -1,11 +1,13 @@
 import { buildMenu, flattenMenu, type MenuItem } from "./menuDefinition";
 import { openDialogs } from "../ui/Dialog";
+import { isTyping } from "../input/keyGuards";
 import { KEY_ACTIONS, SCRIPT_KEY_SLOTS, matchesKey } from "./keymap";
 import type { App } from "./App";
 
 /**
  * キーボードのショートカット。メニューにあるもの（Ctrl+O、F5、Ctrl+S など）と、
- * アンドゥ（Ctrl+Z）・リドゥ（Ctrl+Y、Ctrl+Shift+Z）、イベントの削除（Delete）と複製（Ctrl+D）を受け付ける。入力欄の中では反応しない。
+ * アンドゥ（Ctrl+Z）・リドゥ（Ctrl+Y、Ctrl+Shift+Z）、イベントの削除（Delete）と複製（Ctrl+D）を受け付ける。
+ * 文字を打つ欄の中では反応しない。プルダウンの上では Ctrl か Meta の付いたキーだけ受ける（`input/keyGuards.ts` の `isTyping`。#573）。
  * キーは `app/keymap.ts` の表から引く（設定 > ショートカットの変更… で変えたものも、すぐ使える。#392）。
  */
 export function installShortcuts(app: App): void {
@@ -16,7 +18,7 @@ export function installShortcuts(app: App): void {
   );
   const menuIds = KEY_ACTIONS.filter((a) => a.menu).map((a) => a.id);
   document.addEventListener("keydown", (e) => {
-    if (e.defaultPrevented || isTyping(e.target)) return;
+    if (e.defaultPrevented || isTyping(e)) return;
     if (matchesKey("edit.undo", e) || matchesKey("edit.redo", e)) {
       e.preventDefault();
       if (matchesKey("edit.undo", e)) app.undo();
@@ -57,9 +59,4 @@ export function installShortcuts(app: App): void {
     e.preventDefault();
     if (app.actions.isEnabled(item)) app.actions.run(item.id, item.label);
   });
-}
-
-function isTyping(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
 }

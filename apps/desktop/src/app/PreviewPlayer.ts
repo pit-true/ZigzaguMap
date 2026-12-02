@@ -11,6 +11,7 @@ import { errorText } from "../util/errors";
 import { sceneNeighborBlocks } from "./SceneNeighbors";
 import { scheduleIdleGc } from "../util/idleGc";
 import { jaPlayback } from "../i18n/ja.playback";
+import { releaseFocusOnPress } from "../input/pressFocus";
 
 export interface PlayerPlacement {
   readonly x: number;
@@ -290,7 +291,7 @@ export class PreviewPlayer {
     handle.addEventListener("pointerdown", e => {
       if (!this.active || this.playback) return;
       if (e.button === 2) {
-        e.preventDefault(); e.stopPropagation();
+        e.preventDefault(); e.stopPropagation(); releaseFocusOnPress(handle, e);
         const p = this.placement!; this.setPlayer({ facing: DIRECTIONS[(DIRECTIONS.indexOf(p.facing) + 1) % 4]! }); return;
       }
       if (e.button !== 0) return;

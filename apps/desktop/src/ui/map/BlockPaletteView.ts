@@ -77,6 +77,11 @@ export class BlockPaletteView {
           this.selectRect(r);
         }
       },
+      // 押下が失われたとき（#573）: Ctrl＋右ドラッグの範囲は選ばずにやめる
+      cancel: () => {
+        this.anchor = null;
+        this.drawSelection(null);
+      },
       hover: (cell) => {
         const block = cell && this.tiles ? this.tiles.blockAt(cell.x, cell.y, this.width) : null;
         this.host.hover(block, block !== null && this.tiles ? this.tiles.blockOffset(block) : null);

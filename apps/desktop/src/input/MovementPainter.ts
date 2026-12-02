@@ -4,7 +4,7 @@ import { brushSetting, currentTool, pressKind, type Brush, type PressKind } from
 import { ja } from "../i18n/ja";
 import type { Cell, MapView } from "../ui/map/MapView";
 import { BlockWriter } from "./BlockWriter";
-import { attachCellPointer } from "./CellPointer";
+import { attachCellPointer, type Gesture } from "./CellPointer";
 import { MapCells } from "./MapCells";
 import type { CellRect } from "./paintPlans";
 import { PreviewCanvas } from "./PreviewCanvas";
@@ -61,6 +61,21 @@ export class MovementPainter {
     this.rect = new MovementRectTool(state, preview, (r) => this.fill(r), redrawLayer);
     // 範囲の移動はブロックも書くので、マップタブと同じ書き込み（3 層の次の番号を落とす所を含む）を使う
     this.select = new SelectMoveTool(view, state, new BlockWriter(state, this.cells, preview, () => true), preview, "movement");
+    const up = (cell: Cell | null, g: Gesture): void => {
+      this.cells.pressEnd();
+      this.line.end();
+      this.press = null;
+      if (this.shift.end()) {
+        this.redrawLayer();
+        return;
+      }
+      if (this.select.end(cell)) {
+        this.redrawLayer();
+        return;
+      }
+      if (this.rect.end(cell)) return;
+      if (g.button === 2 && cell) this.pick(cell);
+    };
     attachCellPointer(
       view.stage,
       (e) => {
@@ -91,21 +106,15 @@ export class MovementPainter {
           if (this.rect.active) return this.rect.move(cell);
           if (g.button === 0 && this.press === "pencil") for (const c of this.line.next(cell, live.shift)) this.paint(c, true);
         },
-        up: (cell, g) => {
-          this.cells.pressEnd();
-          this.line.end();
-          this.press = null;
-          if (this.shift.end()) {
-            this.redrawLayer();
-            return;
-          }
-          if (this.select.end(cell)) {
-            this.redrawLayer();
-            return;
-          }
-          if (this.rect.end(cell)) return;
-          if (g.button === 2 && cell) this.pick(cell);
+        // 押下が失われたとき（pointercancel など。#573）: 矩形・範囲・シフトは Esc と同じく取りやめる
+        // 取りやめてから、マス目の外で離したときと同じ終わり方にする（マップタブの BlockPainter と同じ形）
+        cancel: (g) => {
+          this.shift.cancel();
+          this.select.cancel();
+          this.rect.cancel();
+          up(null, g);
         },
+        up,
         hover: (cell) => this.hover(cell),
       },
     );

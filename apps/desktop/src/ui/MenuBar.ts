@@ -52,11 +52,18 @@ export class MenuBar {
       const index = this.tops.indexOf((e.target as HTMLElement).closest(".menu-top") as HTMLElement);
       if (index >= 0 && this.popups.length > 0 && index !== this.topIndex) this.openTop(index, false);
     });
-    document.addEventListener("mousedown", (e) => {
+    // メニューの外を押したら閉じる。マップのように pointerdown を取り消す面では mousedown が出ないので、
+    // pointerdown（capture）でも見る（#573。押したものは取り消さない）
+    // Alt を押したままのクリック（Alt+ドラッグの入れ替えなど）のあとに Alt を離しても、メニューのキー操作の状態にしない
+    // （Windows のメニューと同じ）
+    const outside = (e: Event): void => {
+      this.altAlone = false;
       if (this.topIndex < 0) return;
       const t = e.target as Node;
       if (!this.element.contains(t) && !this.layer.contains(t)) this.close();
-    });
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("mousedown", outside);
     window.addEventListener("blur", () => this.close());
     document.addEventListener("keydown", (e) => this.onKeyDown(e), true);
     document.addEventListener("keyup", (e) => this.onKeyUp(e), true);
@@ -204,6 +211,12 @@ export class MenuBar {
       return;
     }
     this.altAlone = false;
+    // Ctrl か Meta の付いたキー（Ctrl+Z など）は吸い込まず、キー操作の状態をやめてショートカットへ渡す（#573）。
+    // Ctrl などを押しただけ（修飾キー単独）では何もしない
+    if (e.ctrlKey || e.metaKey) {
+      if (this.topIndex >= 0 && !MODIFIER_KEYS.has(e.key)) this.close();
+      return;
+    }
     // Alt+アクセスキーでトップを開く。
     if (e.altKey && !e.ctrlKey && e.key.length === 1) {
       const index = this.model.findIndex((m) => m.accel?.toUpperCase() === e.key.toUpperCase());
@@ -291,6 +304,9 @@ export class MenuBar {
     }
   }
 }
+
+/** 修飾キーそのもの（単独で押しても、メニューのキー操作の状態は変えない）。 */
+const MODIFIER_KEYS = new Set(["Control", "Meta", "Shift", "Alt", "AltGraph", "OS"]);
 
 /** 「ファイル(Z)」のように、アクセスキーに下線を付けた文字列。 */
 function labelWithAccel(item: MenuItem): DocumentFragment {

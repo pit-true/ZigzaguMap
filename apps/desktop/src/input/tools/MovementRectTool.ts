@@ -25,12 +25,18 @@ export class MovementRectTool {
     private readonly redrawLayer: () => void,
   ) {
     document.addEventListener("keydown", (e) => {
-      if (!matchesKey("drag.cancel", e) || !this.drag || this.drag.cancelled) return;
+      if (!matchesKey("drag.cancel", e) || !this.cancel()) return;
       e.preventDefault();
-      this.drag.cancelled = true;
-      this.clearPreview();
-      this.state.setStatus(jaPaint.dragCancelled);
     });
+  }
+
+  /** 矩形を取りやめる（Esc と、押下が失われたとき。#573）。取りやめたら true。 */
+  cancel(): boolean {
+    if (!this.drag || this.drag.cancelled) return false;
+    this.drag.cancelled = true;
+    this.clearPreview();
+    this.state.setStatus(jaPaint.dragCancelled);
+    return true;
   }
 
   /** ドラッグの途中か。 */

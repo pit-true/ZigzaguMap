@@ -8,7 +8,7 @@ import type { Cell, MapView } from "../ui/map/MapView";
 import type { AutoPenTool } from "./tools/AutoPenTool";
 import { BlockDragTools, type DragToolKind, type PickedRect } from "./tools/BlockDragTools";
 import { BlockWriter } from "./BlockWriter";
-import { attachCellPointer } from "./CellPointer";
+import { attachCellPointer, type Gesture } from "./CellPointer";
 import { MapCells } from "./MapCells";
 import { usableSelection } from "./paintCommands";
 import { tileRect, type CellRect, type FillCell } from "./paintPlans";
@@ -102,6 +102,17 @@ export class BlockPainter {
       smartFill: (area) => this.smartPath.fill(area),
     });
     const startDrag = (tool: DragToolKind, cell: Cell): void => this.drags.start(tool, cell);
+    const up = (cell: Cell | null, g: Gesture): void => {
+      this.cells.pressEnd();
+      this.autoPen?.end();
+      this.smartPath.end();
+      this.line.end();
+      this.press = null;
+      if (this.shift.end()) return;
+      if (this.select.end(cell)) return;
+      if (this.drags.end(cell)) return;
+      if (g.button === 2 && cell) this.pick(cell);
+    };
     attachCellPointer(view.stage, (e) => this.cellAt(e), {
       down: (cell, g) => {
         const kind = pressKind(currentTool(state), g, true);
@@ -135,16 +146,13 @@ export class BlockPainter {
           if (this.isSingle()) this.paint(c, true);
         }
       },
-      up: (cell, g) => {
-        this.cells.pressEnd();
-        this.autoPen?.end();
-        this.smartPath.end();
-        this.line.end();
-        this.press = null;
-        if (this.shift.end()) return;
-        if (this.select.end(cell)) return;
-        if (this.drags.end(cell)) return;
-        if (g.button === 2 && cell) this.pick(cell);
+      up,
+      // 押下が失われたとき（pointercancel など。#573）: 矩形・範囲・シフトは Esc と同じく取りやめ、描いた分はそのまま終える
+      cancel: (g) => {
+        this.shift.cancel();
+        this.select.cancel();
+        this.drags.cancel();
+        up(null, g);
       },
       hover: (cell) => {
         this.hover(cell);

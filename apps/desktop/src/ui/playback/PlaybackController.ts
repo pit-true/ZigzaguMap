@@ -18,6 +18,7 @@ import type { PlaybackHighlightSpan } from "../../windows/script-editor/protocol
 import { MessageRenderer, messageSkin } from "./MessageView";
 import { PlaybackTime } from "./PlaybackTime";
 import { matchesKey } from "../../app/keymap";
+import { isTyping } from "../../input/keyGuards";
 import "../../styles/playback.css";
 import { scheduleIdleGc } from "../../util/idleGc";
 import type { SettingsData } from "../../app/Settings";
@@ -100,8 +101,7 @@ export class PlaybackController {
     });
     app.state.on("tab", () => { if (this.active) { this.pause(); this.mount(); this.draw(); } });
     this.bar.element.addEventListener("keydown", event => {
-      const target = event.target as HTMLElement;
-      if (target.matches("input,select,textarea") || (target.matches("button") && (event.key === " " || event.key === "Enter"))) return;
+      if (isTyping(event)) return;
       if (matchesKey("playback.toggle", event)) this.toggle();
       else if (matchesKey("playback.first", event)) this.seek(0);
       else if (matchesKey("playback.last", event)) this.seek(this.timeline?.lastFrame ?? 0);

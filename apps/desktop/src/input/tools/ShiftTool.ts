@@ -22,12 +22,18 @@ export class ShiftTool {
     private readonly preview: PreviewCanvas,
   ) {
     document.addEventListener("keydown", (e) => {
-      if (!matchesKey("drag.cancel", e) || !this.drag || this.drag.cancelled) return;
+      if (!matchesKey("drag.cancel", e) || !this.cancel()) return;
       e.preventDefault();
-      this.drag.cancelled = true;
-      this.preview.end();
-      this.state.setStatus(jaPaint.dragCancelled);
     });
+  }
+
+  /** ずらすのを取りやめる（Esc と、押下が失われたとき。#573）。取りやめたら true。 */
+  cancel(): boolean {
+    if (!this.drag || this.drag.cancelled) return false;
+    this.drag.cancelled = true;
+    this.preview.end();
+    this.state.setStatus(jaPaint.dragCancelled);
+    return true;
   }
 
   /** ドラッグ中か。 */

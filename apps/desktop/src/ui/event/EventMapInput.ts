@@ -1,4 +1,6 @@
 import type { MapView } from "../map/MapView";
+import { pressLost, watchPressEnd } from "../../input/pressEnd";
+import { releaseFocusForPress } from "../../input/pressFocus";
 
 /** マス（マップの外も含む。左・上の外は負の値）。 */
 export interface RawCell {
@@ -50,12 +52,19 @@ export class EventMapInput {
       const cell = this.cellAt(e);
       if (!cell || !this.inside(cell)) return;
       e.preventDefault();
+      if (!releaseFocusForPress(stage, e)) return;
       if (!handlers.press(cell, { button: e.button, shift: e.shiftKey })) return;
-      stage.setPointerCapture(e.pointerId);
+      // 自動操作で作ったイベントは捕まえられないことがあるので、失敗しても続ける。
+      try {
+        stage.setPointerCapture(e.pointerId);
+      } catch {
+        /* 何もしない */
+      }
       this.dragging = { pointerId: e.pointerId, button: e.button, last: cell };
     });
     stage.addEventListener("pointermove", (e) => {
       const cell = this.cellAt(e);
+      if (this.dragging && pressLost(e)) finish(e);
       const d = this.dragging;
       if (!d) {
         handlers.hover(cell && this.inside(cell) ? cell : null);
@@ -65,15 +74,16 @@ export class EventMapInput {
       d.last = cell;
       handlers.drag(cell);
     });
+    // 全部のボタンを離した pointerup で終える。pointercancel・捕まえが外れたとき・ボタンを押していない本物の移動でも終える（#573。
+    // 動かした分はそのまま 1 回の操作として閉じる）
     const finish = (e: PointerEvent): void => {
       const d = this.dragging;
-      if (!d || e.pointerId !== d.pointerId || e.button !== d.button) return;
+      if (!d || e.pointerId !== d.pointerId) return;
       this.dragging = null;
       if (stage.hasPointerCapture(e.pointerId)) stage.releasePointerCapture(e.pointerId);
       handlers.release();
     };
-    stage.addEventListener("pointerup", finish);
-    stage.addEventListener("pointercancel", finish);
+    watchPressEnd(stage, finish);
     stage.addEventListener("pointerleave", () => {
       if (!this.dragging) handlers.hover(null);
     });

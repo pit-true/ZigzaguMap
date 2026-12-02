@@ -2,6 +2,7 @@ import { CAMERA_ID, PLAYER_ID, movementAction, type OverworldSprites, type Playb
 import { jaPlayback as t } from "../../i18n/ja.playback";
 import { canvasOf } from "../canvas";
 import { sameBlock } from "./TimelineEditor";
+import { releaseFocusOnPress } from "../../input/pressFocus";
 
 /** 箱の編集（#458）。index は `Timeline.segments` の番号。 */
 export interface TimelineEditing {
@@ -57,6 +58,7 @@ export class TimelineView {
     axis.addEventListener("pointerdown", event => {
       if ((event.target as HTMLElement).closest(".playback-time-label")) return;
       event.preventDefault();
+      releaseFocusOnPress(axis, event);
       try { axis.setPointerCapture(event.pointerId); } catch { /* 自動操作のPointerEventには捕捉する実ポインタが無い場合がある。 */ }
       const move = (e: PointerEvent): void => { const x = e.clientX - this.content.getBoundingClientRect().left - this.labels; this.seek(Math.round(x / this.scale)); };
       move(event);

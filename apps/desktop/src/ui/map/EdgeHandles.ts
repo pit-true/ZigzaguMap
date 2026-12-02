@@ -1,6 +1,8 @@
 import type { Side } from "@zigzagumap/core";
 import type { EditorState } from "../../app/EditorState";
 import { jaNeighbors } from "../../i18n/ja.neighbors";
+import { pressLost, watchPressEnd } from "../../input/pressEnd";
+import { releaseFocusOnPress } from "../../input/pressFocus";
 import type { EdgeMenu } from "../connection/EdgeMenu";
 import { clampEdgeAmount, type EdgeResize } from "../connection/EdgeResize";
 import { HANDLE_SIZE } from "./ConnectionHandles";
@@ -80,11 +82,15 @@ export class EdgeHandles {
         // 下のマップへ描かないよう、ステージへは伝えない
         e.stopPropagation();
         if (e.button === 2) e.preventDefault();
+        if (e.button === 0 || e.button === 2) releaseFocusOnPress(el, e);
         if (e.button === 0) this.startDrag(side, el, e);
       });
       el.addEventListener("pointermove", (e) => this.moveDrag(e));
-      el.addEventListener("pointerup", (e) => this.finishDrag(e));
-      el.addEventListener("pointercancel", () => this.endDrag());
+      // 離したら変える。pointercancel・捕まえが外れたとき・ボタンを押していない本物の移動では取りやめる（#573）
+      watchPressEnd(el, (e, cancelled) => {
+        if (!cancelled) this.finishDrag(e);
+        else if (this.drag && e.pointerId === this.drag.pointerId) this.endDrag();
+      });
       el.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -115,6 +121,7 @@ export class EdgeHandles {
     const main = this.state.map;
     if (!d || !main || e.pointerId !== d.pointerId) return;
     e.stopPropagation();
+    if (pressLost(e)) return this.endDrag();
     // 画面の上の動き（拡大していれば CSS で広げた分も。#316）をマスに直す
     const size = this.view.screenCellSize;
     const raw = d.side === "left" ? -(e.clientX - d.x) : d.side === "right" ? e.clientX - d.x : d.side === "up" ? -(e.clientY - d.y) : e.clientY - d.y;
