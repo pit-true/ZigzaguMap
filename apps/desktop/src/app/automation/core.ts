@@ -101,8 +101,9 @@ export const coreCommands: CommandTable = {
     return null;
   },
   command,
-  undo: (app) => requireSession(app).bus.undo(),
-  redo: (app) => requireSession(app).bus.redo(),
+  // 隣のマップの読み込みを待っている描画があれば、それが済んでから（#574）
+  undo: (app) => app.extras.afterPainting(() => requireSession(app).bus.undo()),
+  redo: (app) => app.extras.afterPainting(() => requireSession(app).bus.redo()),
   export: async (app, req) => {
     const dir = typeof req["dir"] === "string" ? req["dir"] : undefined;
     const session = requireSession(app);

@@ -112,4 +112,19 @@ export class MapExtras {
     await this.tabs.map.painter.cells.settle();
     await this.tabs.movement.painter.cells.settle();
   }
+
+  /**
+   * 隣のマップの読み込みを待っている描画（マップタブ・移動エリアタブ）が済んでから `step` を実行する（元に戻す・やり直す。#574）。
+   * 待っているものが無ければ、その場で実行して結果を返す（ふつうの場合。遅れない）。待つときは、その列の後ろに並べるので、
+   * 続けて押した元に戻す・あとから描いたものとの順は入れ替わらない。
+   */
+  afterPainting<T>(step: () => T): T | Promise<T> {
+    const busy = [this.tabs.map.painter.cells, this.tabs.movement.painter.cells].filter((c) => c.pending);
+    const [first, ...rest] = busy;
+    if (!first) return step();
+    return first.enqueue(async () => {
+      for (const c of rest) await c.settle();
+      return step();
+    });
+  }
 }

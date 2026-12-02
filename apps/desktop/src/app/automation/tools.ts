@@ -23,6 +23,8 @@ import { describeSelection } from "./status";
  * - `view.aids`: 表示の補助（#391）。`cursorFrame`・`playerView`（個人設定）、グリッドの形 `gridStyle`（確かめて直した値）と表示 `grid`、
  *   タブごとの枠 `layers`（`map` / `movement` / `event` の `cell`（マウスのマス）・`cursor`・`sight`（マスの矩形。出していなければ null））、
  *   移動許可の数値の欄の文字 `movementValue`。
+ * - `paint.loadDelay {ms}`: 隣のマップへはみ出して描くときの読み込みを、さらに `ms` ミリ秒待たせる（マップタブと移動エリアタブ。0 で戻す。
+ *   読み込みを待っている間の元に戻す（#574）を確かめるテスト用）。返事は今の値 `ms` と、待っている描画があるか `pending`。
  * マウスで道具を使うときは、`tool.set` で道具を選んでから `mouse`（`shift: true` で直線）を使う。
  */
 
@@ -141,7 +143,14 @@ function aids(app: App): unknown {
   };
 }
 
+function loadDelay(app: App, req: AutomationRequest): unknown {
+  const list = [app.tools.mapTab.painter.cells, app.tools.movementTab.painter.cells];
+  if (req["ms"] !== undefined) for (const c of list) c.loadDelayMs = Math.max(0, int(req, "ms"));
+  return { ms: list[0]!.loadDelayMs, pending: list.some((c) => c.pending) };
+}
+
 export const toolCommands: CommandTable = {
+  "paint.loadDelay": loadDelay,
   "tool.state": state,
   "tool.set": set,
   "tool.fill": fill,

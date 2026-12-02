@@ -1,4 +1,4 @@
-import { brushShapeCells, formatHex } from "@zigzagumap/core";
+import { brushShapeCells, formatHex, type BlockUsage } from "@zigzagumap/core";
 import type { BlockUsageService } from "../app/BlockUsageService";
 import type { BlockSelection } from "../app/EditorState";
 import type { EditorState } from "../app/EditorState";
@@ -194,7 +194,7 @@ export class BlockPainter {
       list.push(movement === undefined ? { x: c.x, y: c.y, block } : { x: c.x, y: c.y, block, movement });
     }
     if (list.length === 0) return;
-    if (this.bag?.appliesTo(this.state.selection)) return this.writer.write(this.fromBag(list), true, merge, true);
+    if (this.bag?.appliesTo(this.state.selection)) return this.writeFromBag(list, true, merge);
     this.writer.write(list, true, merge);
   }
 
@@ -202,7 +202,7 @@ export class BlockPainter {
   paintSelection(cell: Cell, s: BlockSelection, merge = false): void {
     const sel = usableSelection(s);
     const list = tileRect({ x: cell.x, y: cell.y, width: s.width, height: s.height }, sel);
-    if (this.bag?.appliesTo(s)) return this.writer.write(this.fromBag(list), true, merge, true);
+    if (this.bag?.appliesTo(s)) return this.writeFromBag(list, true, merge);
     this.writer.write(list, true, merge);
   }
 
@@ -213,15 +213,25 @@ export class BlockPainter {
 
   /** 選択の柄で埋めたマスを 1 回の操作で書く（矩形塗りと塗りつぶし。袋を使う選択なら各マスを袋から選ぶ）。 */
   private writeTiled(list: readonly FillCell[]): void {
-    if (this.bag?.appliesTo(this.state.selection)) return this.writer.write(this.fromBag(list), false, false, true);
+    if (this.bag?.appliesTo(this.state.selection)) return this.writeFromBag(list, false, false);
     this.writer.write(list, false, false);
   }
 
-  /** 各マスのブロックを袋から選ぶ（移動許可は、自動で選ぶ設定がオンで使用回数があれば、いちばん多いもの）。 */
-  private fromBag(list: readonly FillCell[]): FillCell[] {
+  /**
+   * 各マスのブロックを袋から選んで書く（移動許可は、自動で選ぶ設定がオンで使用回数があれば、いちばん多いもの）。
+   * 自動で選ぶときは、移動許可の決まらないブロック（どのマップでも使っていないものなど）のマスにも、書くときのマスの
+   * 移動許可を入れて、いつも paintCells にする（結果は移動許可を変えないのと同じ）。マスごとに paintCells と paintBlocks に
+   * 分かれると、1 回のドラッグが種類の違うコマンドに分かれ、履歴の名前が「ほか 1 件」になるため（#574）。
+   */
+  private writeFromBag(list: readonly FillCell[], forDrag: boolean, merge: boolean): void {
+    const usage = this.state.settings.data.autoMovement ? (this.usage?.ready ?? null) : null;
+    this.writer.write(this.fromBag(list, usage), forDrag, merge, true, usage !== null);
+  }
+
+  /** 各マスのブロックを袋から選ぶ（`usage` があれば、そのブロックにいちばん多い移動許可も付ける）。 */
+  private fromBag(list: readonly FillCell[], usage: BlockUsage | null): FillCell[] {
     const bag = this.bag!;
     const map = this.state.map;
-    const usage = this.state.settings.data.autoMovement ? (this.usage?.ready ?? null) : null;
     return list.map((c) => {
       const block = bag.pick();
       const movement = usage && map ? usage.mostMovement(block, map.doc.primaryTileset, map.doc.secondaryTileset) : null;

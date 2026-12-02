@@ -58,4 +58,6 @@ export const jaNeighbors = {
   shortcutBandKeys: "隣の帯をダブルクリック",
   shortcutBand: "そのマップを開く",
   shortcutBandWhere: "マップ・移動エリア・イベントタブ",
+  /** 隣のマップへはみ出して描いたとき、そのマップを読み込めなかった（#574）。 */
+  loadFailedPaint: "隣のマップを読み込めなかったので、その描画は書きませんでした",
 } as const;
