@@ -81,4 +81,22 @@ describe("CommandGroup.merge の順（#574）", () => {
     bus.undo();
     expect([grids["3.0"].getCell(0, 0), grids["3.0"].getCell(1, 0), grids["3.1"].getCell(0, 0)]).toEqual([0, 0, 0]);
   });
+
+  it("同じマスへ種類を交互に書いても、1 回の undo で元の値に戻る（group の中身は書いた順に伸びる）", () => {
+    const start = Uint16Array.from([(1 << 10) | 1, (2 << 10) | 2]);
+    const grid = new BlockGrid(2, 1, start.slice());
+    const bus = new CommandBus(context({ "3.0": grid }));
+    let into = bus.execute(blocks(0, [[0, 0, 5]]));
+    into = bus.execute(values(0, [[0, 0, 6, 3]]), { into });
+    into = bus.execute(blocks(0, [[0, 0, 7], [1, 0, 7]]), { into });
+    into = bus.execute(values(0, [[1, 0, 8, 4]]), { into });
+    expect(bus.position).toBe(1);
+    expect(into).toBeInstanceOf(CommandGroup);
+    expect((into.args["commands"] as { name: string }[]).map((c) => c.name)).toEqual(["paintBlocks", "paintCells", "paintBlocks", "paintCells"]);
+    expect([grid.getCell(0, 0), grid.getCell(1, 0)]).toEqual([(3 << 10) | 7, (4 << 10) | 8]);
+    bus.undo();
+    expect([grid.getCell(0, 0), grid.getCell(1, 0)]).toEqual([...start]);
+    bus.redo();
+    expect([grid.getCell(0, 0), grid.getCell(1, 0)]).toEqual([(3 << 10) | 7, (4 << 10) | 8]);
+  });
 });

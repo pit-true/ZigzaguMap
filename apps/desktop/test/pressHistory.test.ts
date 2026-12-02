@@ -3,6 +3,7 @@ import { BlockGrid, CommandBus, PaintBlocksCommand, PaintCellValuesCommand, type
 import type { EditorState } from "../src/app/EditorState";
 import { BlockWriter } from "../src/input/BlockWriter";
 import { MapCells } from "../src/input/MapCells";
+import { MapExtras } from "../src/app/mapExtras";
 import type { PreviewCanvas } from "../src/input/PreviewCanvas";
 
 const MAIN = { bank: 3, map: 0 };
@@ -113,6 +114,18 @@ describe("1 回の押下は履歴 1 件（#574）", () => {
     expect([grid.getBlock(0, 0), other.getBlock(0, 0)]).toEqual([0, 0]);
   });
 
+  it("押下の記録が残ったまま（離したのが届かない）押下の外から merge=false で書いても、前の描画にはまとめない", () => {
+    const { cells, bus } = setup();
+    cells.pressStart();
+    cells.run([MAIN], () => [blocks(MAIN, 0, 0, 1)], true, false);
+    cells.run([MAIN], () => [blocks(MAIN, 1, 0, 1)], true, true);
+    // pressEnd が来ないまま、マップ作成補助や貼り付けが書く
+    cells.run([MAIN], () => [blocks(MAIN, 2, 0, 1)], true, false);
+    expect(bus.position).toBe(2);
+    bus.undo();
+    expect(bus.position).toBe(1);
+  });
+
   it("ダブルクリックで開くときは、その押下で描いた 1 件を取り消す", async () => {
     const { cells, bus, grid } = setup();
     cells.run([MAIN], () => [blocks(MAIN, 7, 7, 1)], false, false);
@@ -128,9 +141,47 @@ describe("1 回の押下は履歴 1 件（#574）", () => {
 });
 
 describe("読み込みを待っている描画と元に戻す（#574）", () => {
-  it("待っているものが無ければ enqueue を使わずにすぐ戻せる（pending が false）", () => {
+  it("待っているものが無ければ pending は false", () => {
     const { cells } = setup();
     expect(cells.pending).toBe(false);
+  });
+
+  /** マップタブと移動エリアタブの MapCells だけを持つ MapExtras（afterPainting だけを使う）。 */
+  const extrasOf = (map: MapCells, movement: MapCells): MapExtras =>
+    Object.assign(Object.create(MapExtras.prototype) as MapExtras, { tabs: { map: { painter: { cells: map } }, movement: { painter: { cells: movement } } } });
+
+  it("afterPainting: 待つものが無ければ、その場で実行して値を返す（Promise にしない）", () => {
+    const a = setup();
+    const b = setup();
+    a.cells.run([MAIN], () => [blocks(MAIN, 0, 0, 1)], false, false);
+    const r = extrasOf(a.cells, b.cells).afterPainting(() => a.bus.undo());
+    expect(r).toBe(true);
+    expect(a.bus.position).toBe(0);
+  });
+
+  it("afterPainting: マップタブと移動エリアタブの両方が待っていれば、両方が済んでから実行する", async () => {
+    const a = setup();
+    const b = setup();
+    a.cells.run([OTHER], () => [blocks(OTHER, 0, 0, 1)], true, false);
+    b.cells.run([OTHER], () => [blocks(OTHER, 1, 0, 1)], true, false);
+    const seen: number[] = [];
+    const r = extrasOf(a.cells, b.cells).afterPainting(() => seen.push(a.bus.position, b.bus.position));
+    expect(r).toBeInstanceOf(Promise);
+    expect(seen).toEqual([]);
+    b.open();
+    a.open();
+    await r;
+    expect(seen).toEqual([1, 1]);
+  });
+
+  it("afterPainting: 移動エリアタブだけが待っていれば、そちらのあとで実行する", async () => {
+    const a = setup();
+    const b = setup();
+    b.cells.run([OTHER], () => [blocks(OTHER, 1, 0, 1)], true, false);
+    const r = extrasOf(a.cells, b.cells).afterPainting(() => b.bus.position);
+    expect(r).toBeInstanceOf(Promise);
+    b.open();
+    expect(await r).toBe(1);
   });
 
   it("enqueue した元に戻すは、待っている描画のあとで、そのあとに描いたものより先に実行する", async () => {
@@ -174,7 +225,9 @@ describe("袋で移動許可を自動で選ぶとき（#574）", () => {
     grid.setCell(1, 0, (0x0c << 10) | 9);
     grid.setCell(2, 0, (0x01 << 10) | 9);
     cells.pressStart();
-    // 1 回目は全部が使われていないブロック、2 回目は混ざる（今までは paintBlocks と paintCells に分かれた）
+    // 1 回目は全部が使われていないブロック、2 回目は混ざる。今までは、混ざった 1 回の書き込みは移動許可を書かない paintBlocks になり、
+    // 決まるブロックのマス (2,0) の移動許可は 0x01 のままだった。今は決まるマスに 0x0c を書き、決まらないマスは今の値を入れて paintCells にする。
+    // （今までも、全部が決まる書き込み（paintCells）と、決まらないマスを含む書き込み（paintBlocks）が同じ押下に来ると 2 件に分かれた）
     writer.write([{ x: 0, y: 0, block: 0x0a }], true, false, true, true);
     writer.write([{ x: 1, y: 0, block: 0x0a }, { x: 2, y: 0, block: 0x01, movement: 0x0c }], true, true, true, true);
     cells.pressEnd();

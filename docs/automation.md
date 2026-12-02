@@ -95,7 +95,9 @@ python tests/automation/automation_dialog_check.py --rom <素の BPRJ のコピ�
 python tests/automation/tool_check.py --rom <素の BPRJ のコピー> --exe <zigzagumap.exe> [--shots <フォルダ>] [--work <作業フォルダ>] [--only <名前> ...]
     # Phase5 の描く道具（#388〜#390）。名前は fill・line・smartPath・shift・resize。出力は --work（既定は一時フォルダ）に書く。ROM には書かない
 python tests/automation/press_history_check.py --rom <素の BPRJ のコピー> --exe <zigzagumap.exe> [--seed 574] [--trials 240] [--only <名前> ...]
-    # 1 回の押下が履歴 1 件になること（#574）。名前は bagUnused・bagTriple・waitUndo・fuzz（種を固定した乱数で道具・ブラシ・袋・位置を変えて描く）
+    # 1 回の押下が履歴 1 件になること（#574）。名前は bagUnused・bagTriple・waitUndo・pressUndo（押したままの元に戻す・やり直すと、ダブルクリックで開くときの取り消し）・fuzz（種を固定した乱数で道具・ブラシ・袋・位置を変えて描く）
+python tests/automation/press_history_fuzz.py --rom <素の BPRJ のコピー> --exe <zigzagumap.exe> [--seed 20261202] [--trials 320] [--maps 3.0,3.1] [--log <ログ>]
+    # #574 のもう 1 つの乱数の試験。曲がる・戻るドラッグ、いくつかのマップと隣の帯、続けて 2〜5 回の元に戻す、絵（canvasPng）も比べる
 ```
 
 本文は JSON 1 件で、返事は `{"ok":true,"result":...}` か `{"ok":false,"error":"..."}` です。
@@ -477,8 +479,8 @@ trainers.json の編集は `command` の `setTrainer`（`{"trainer": {...}}`。�
 | `tool.set` | `tool`（`pencil` / `fill` / `shift` / `select`）、`smartPath`（true / false）、`brushSize`（1〜9）、`brushShape`（`square` / `circle`）。どれも省略可 | 道具・スマートパス・ブラシを変える（帯のボタンと欄、N・B・S・M・`[` `]` と同じ。個人設定に覚える）。返事は `tool.state` と同じ |
 | `tool.fill` | `cell`（`[x, y]`。主マップの左上が原点。隣の帯の上も指せる）、`magic`（true でマジック塗り）、`tab`（`map` / `movement`。省略で表示中のタブ） | 塗りつぶしを 1 回行う（道具の設定は変えない）。返事の `count` は塗ったマスの数と、`selection` と同じもの |
 | `select.state` | `tab`（`map` / `movement`。省略で表示中のタブ） | 範囲の選択（#516）。今の選択 `rect`（`[x, y, 幅, 高さ]`。無ければ null） |
-| `paint.loadDelay` | `ms`（省略で今の値を返すだけ） | 隣のマップへはみ出して描くときの読み込みを、さらに `ms` ミリ秒待たせる（マップタブと移動エリアタブ。0 で戻す）。読み込みを待っている間の元に戻す（#574）を確かめるテスト用。返事は今の値 `ms` と、待っている描画があるか `pending` |
 | `select.move` | `rect`（`[x, y, 幅, 高さ]`）、`dx`、`dy`、`tab` | 矩形を選んで `dx`・`dy` だけ動かす（選択の道具でドラッグして離したのと同じ 1 回の操作。マップの端で止める）。道具の設定は変えない。返事は動かした量 `moved`（`[dx, dy]`。動かなければ null）、動かした後の選択 `rect` と、`selection` と同じもの |
+| `paint.loadDelay` | `ms`（省略で今の値を返すだけ） | 隣のマップへはみ出して描くときの読み込みを、さらに `ms` ミリ秒待たせる（マップタブと移動エリアタブ。0 で戻す）。読み込みを待っている間の元に戻す（#574）を確かめるテスト用。返事は今の値 `ms` と、待っている描画があるか `pending` |
 | `tool.shift` | `dx`、`dy` | 表示中のマップをずらす（マップシフトのドラッグを離したときと同じ 1 回のコマンド `shiftMap`） |
 | `tool.resize` | `left`・`right`・`up`・`down`（広げるマス数。負なら縮める）、`fill`（`edge`（既定。端のコピー）/ `border`（境界ブロック）/ `selection`（選んでいるブロック）） | 対話式リサイズのウィンドウの OK と同じ。返事は実行できたか `done`、変えたあとの大きさ `width`・`height`、開いているダイアログ `dialogs`（できなかったときはエラーのダイアログを出したまま、3 秒待たずに返す） |
 | `tool.resizeDialog` | | 対話式リサイズのウィンドウ「マップの大きさと位置」を開いてすぐ返す。返事は `dialogs` |

@@ -148,11 +148,14 @@ export class MapCells {
    * （種類の違うコマンドは `group` にする。`CommandBus.execute` の `into`）。まとめる先は、この押下で積んだものが
    * 履歴の先頭にあるときだけ。押下は呼んだときのものを使うので、読み込みを待って離したあとに実行されても同じ押下に入る。
    * 押下の外の書き込み（マップ作成補助・自動操作など）は今までどおり `merge` に従う。
+   * 押下の中で `merge=false` が来るのは押した直後の 1 回目だけなので、この押下ですでに積んだあとに `merge=false` で
+   * 来たもの（離したのが届かず押下の記録が残っている間の、マップ作成補助・貼り付けなど）は押下の外として扱う。
    */
   run(ids: readonly MapId[], make: () => Command[], forDrag: boolean, merge: boolean): void {
     const session = this.state.session;
     if (!session) return;
-    const press = this.pressing;
+    const pressing = this.pressing;
+    const press = pressing && (merge || pressing.commands.length === 0) ? pressing : null;
     const exec = (): void => {
       const command = this.combine(make(), forDrag);
       if (!command) return;

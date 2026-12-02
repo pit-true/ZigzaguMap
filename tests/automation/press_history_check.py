@@ -1,9 +1,9 @@
-"""1 回の押下が履歴 1 件になること（#574）を、素の ROM の写しで確かめる。
+"""1 回の押下が履歴 1 件になること（#574）を、素の ROM のコピーで確かめる。
 
   python tests/automation/press_history_check.py --rom <素の BPRJ のコピー> [--exe <zigzagumap.exe>] [--seed 574] [--trials 240] [--only <名前> ...]
 
 - 起動は --automation・--profile（一時フォルダ）。ROM には書き込まない。
-- 見ること（`--only` で選べる。名前は下の CHECKS の鍵）:
+- 見ること（`--only` で選べる。名前は下の CHECKS のキー）:
   - bagUnused: 袋に「どのマップでも使っていないブロック」を入れ、「移動許可を自動で選ぶ」オン・隣の帯オフで、大きさ 3 のブラシで
     横にドラッグする。履歴は 1 件増え（名前は「ブロックと移動許可を塗る」）、元に戻す 1 回でドラッグの分が全部戻る。
     使っていないブロックを描いたマスの移動許可は変わらない（今までと同じ結果）。
@@ -11,6 +11,8 @@
     前の操作（直前のクリック）にはまとめず、元に戻す 1 回で前の操作が残る。Ctrl+Z（`key`）でも同じ。
   - waitUndo: 隣のマップへはみ出して描き（読み込みを待つ。`paint.loadDelay` で待ちを長くする）、ボタンを押したまま元に戻す
     （`undo` の命令と Ctrl+Z）を送る。描いた分が戻り、前の操作は残る。続けて 2 回押しても順は入れ替わらない。
+  - pressUndo: 押したまま元に戻して描き続ける（待ちのあるときと無いとき）、押したまま Ctrl+Z・Ctrl+Y、離したあとの
+    Ctrl+Z 3 回・Ctrl+Y 1 回の順、袋で隣の帯をダブルクリックして開いたときの取り消し。
   - fuzz: 種を固定した乱数で、道具（鉛筆・ブラシ 1〜9 の正方形と円・袋（重み、使っていないブロック、トリプルレイヤーの次の番号）・
     スタンプ・スマートパス・オートペン・塗りつぶし・矩形塗り・入れ替え・マップシフト・選択の道具・移動エリアタブ）、
     隣の帯のオン・オフ、「自動で選ぶ」、位置とドラッグを変えながら --trials 回描く。1 回の押下ごとに、
@@ -24,6 +26,7 @@ import pathlib
 import random
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from zz import Zigzagu  # noqa: E402
@@ -193,6 +196,132 @@ def check_wait_undo(z: Zigzagu, ctx: dict) -> None:
     reset_tools(z)
 
 
+def check_press_undo(z: Zigzagu, ctx: dict) -> None:
+    """押している間・待っている間の元に戻す・やり直すと、ダブルクリックで開くときの取り消し（PR #576 の見直しの special.py から）。"""
+    delay = 600
+
+    def reopen(ms: int) -> list[tuple[int, int]]:
+        while z.call({"cmd": "state"})["canUndo"]:
+            z.call({"cmd": "undo"})
+        z.call({"cmd": "paint.loadDelay", "ms": 0})
+        z.call({"cmd": "open", "rom": ctx["rom"]})
+        z.call({"cmd": "setting", "key": "neighborView", "value": "band"})
+        z.call({"cmd": "selectMap", "bank": 3, "map": 0})
+        z.call({"cmd": "tab", "name": "map"})
+        st = z.call({"cmd": "neighbors.state", "wait": True})
+        reset_tools(z)
+        z.call({"cmd": "paint.loadDelay", "ms": ms})
+        return [(n["bank"], n["map"]) for n in st["neighbors"]]
+
+    def settle() -> None:
+        for _ in range(200):
+            if not z.call({"cmd": "paint.loadDelay"})["pending"]:
+                return
+            time.sleep(0.05)
+        raise RuntimeError("読み込みの待ちが終わらない")
+
+    ids = reopen(0)
+    info = z.call({"cmd": "cells"})
+    w, h = info["width"], info["height"]
+    side = z.call({"cmd": "neighbors.state"})["neighbors"][0].get("side")
+    edge = {"up": [w // 2, 0], "down": [w // 2, h - 1], "left": [0, h // 2], "right": [w - 1, h // 2]}.get(side, [w // 2, 0])
+    along = side in ("up", "down", None)
+    step = lambda i: [edge[0] + i, edge[1]] if along else [edge[0], edge[1] + i]  # noqa: E731
+    snap = lambda: [cells_of(z, *MAIN)] + [cells_of(z, b, m) for b, m in ids]  # noqa: E731
+
+    # S1: 読み込みを待っている間に、押したまま元に戻す。そのまま描き続けて離す
+    for how in ("Ctrl+Z", "undo"):
+        ids = reopen(delay)
+        z.call({"cmd": "selectBlock", "block": 0x0D})
+        z.call({"cmd": "mouse", "target": "map", "action": "click", "cell": [w // 2, h // 2]})
+        s1, h1 = snap(), history(z)
+        z.call({"cmd": "tool.set", "brushSize": 9, "brushShape": "circle"})
+        z.call({"cmd": "selectBlock", "block": 0x02})
+        z.call({"cmd": "mouse", "target": "map", "action": "down", "cell": edge})
+        z.call({"cmd": "key", "key": "z", "ctrl": True} if how == "Ctrl+Z" else {"cmd": "undo"})
+        for i in range(1, 5):
+            z.call({"cmd": "mouse", "target": "map", "action": "move", "cell": step(i)})
+        z.call({"cmd": "mouse", "target": "map", "action": "up", "cell": step(4)})
+        settle()
+        z.call({"cmd": "undo"})
+        check(snap() == s1 and history(z) == h1, f"押したまま元に戻した（{how}）あとの続きは 1 件、元に戻す 1 回で押す前（前のクリックは残る）")
+        z.call({"cmd": "undo"})
+        check(history(z) == h1 - 1, f"前のクリックも 1 回で戻る（{how}）")
+
+    # S2: 待っている間に押したまま Ctrl+Z・Ctrl+Y、続けて描いて離す → 全体で 1 件
+    ids = reopen(delay)
+    z.call({"cmd": "selectBlock", "block": 0x0D})
+    z.call({"cmd": "mouse", "target": "map", "action": "click", "cell": [w // 2, h // 2]})
+    s1, h1 = snap(), history(z)
+    z.call({"cmd": "tool.set", "brushSize": 7, "brushShape": "square"})
+    z.call({"cmd": "selectBlock", "block": 0x02})
+    z.call({"cmd": "mouse", "target": "map", "action": "down", "cell": edge})
+    z.call({"cmd": "key", "key": "z", "ctrl": True})
+    z.call({"cmd": "key", "key": "y", "ctrl": True})
+    for i in range(1, 4):
+        z.call({"cmd": "mouse", "target": "map", "action": "move", "cell": step(i)})
+    z.call({"cmd": "mouse", "target": "map", "action": "up", "cell": step(3)})
+    settle()
+    s2, h2 = snap(), history(z)
+    check(h2 == h1 + 1, f"待っている間に押したまま Ctrl+Z・Ctrl+Y のあとも 1 件（{h1}->{h2}）")
+    z.call({"cmd": "undo"})
+    check(snap() == s1, "元に戻す 1 回で押す前（隣のマップも）")
+    z.call({"cmd": "redo"})
+    check(snap() == s2, "やり直すで戻る")
+
+    # S3: 離したあと、待っている間に Ctrl+Z を 3 回、Ctrl+Y を 1 回 → 順は入れ替わらない
+    ids = reopen(delay)
+    z.call({"cmd": "selectBlock", "block": 0x0D})
+    z.call({"cmd": "mouse", "target": "map", "action": "click", "cell": [2, 2] if edge == [1, 1] else [1, 1]})
+    sa = snap()
+    z.call({"cmd": "selectBlock", "block": 0x10})
+    z.call({"cmd": "mouse", "target": "map", "action": "click", "cell": [w // 2, h // 2]})
+    sb = snap()
+    z.call({"cmd": "tool.set", "brushSize": 9, "brushShape": "square"})
+    z.call({"cmd": "selectBlock", "block": 0x02})
+    z.call({"cmd": "mouse", "target": "map", "action": "drag", "cell": edge, "to": step(3), "steps": 3})
+    for _ in range(3):
+        z.call({"cmd": "key", "key": "z", "ctrl": True})
+    z.call({"cmd": "key", "key": "y", "ctrl": True})
+    settle()
+    check(snap() == sa, "待っている間の Ctrl+Z 3 回・Ctrl+Y 1 回で、最初のクリックのあとの状態")
+    z.call({"cmd": "redo"})
+    check(snap() == sb, "もう 1 回やり直すと 2 つ目のクリックのあと")
+
+    # S4: 待ちのないときに、押している間に Ctrl+Z、続けて描いて離す
+    ids = reopen(0)
+    z.call({"cmd": "selectBlock", "block": 0x0D})
+    z.call({"cmd": "mouse", "target": "map", "action": "click", "cell": [w // 2, h // 2]})
+    s1, h1 = snap(), history(z)
+    z.call({"cmd": "tool.set", "brushSize": 3})
+    z.call({"cmd": "selectBlock", "block": 0x02})
+    z.call({"cmd": "mouse", "target": "map", "action": "down", "cell": [3, 3]})
+    z.call({"cmd": "mouse", "target": "map", "action": "move", "cell": [4, 3]})
+    z.call({"cmd": "key", "key": "z", "ctrl": True})
+    z.call({"cmd": "mouse", "target": "map", "action": "move", "cell": [8, 3]})
+    z.call({"cmd": "mouse", "target": "map", "action": "up", "cell": [8, 3]})
+    h2 = history(z)
+    z.call({"cmd": "undo"})
+    check(snap() == s1 and history(z) == h1, f"押している間の Ctrl+Z のあとの続きは 1 件（{h1}->{h2}）、元に戻す 1 回で押す前")
+
+    # S5: 袋（使っていないブロック＋自動で選ぶ）で隣の帯の上をダブルクリック → 開いたとき、描いた分は残らない
+    ids = reopen(0)
+    z.call({"cmd": "setField", "id": "map.autoMovement", "value": True})
+    z.call({"cmd": "selectBlock", "block": 0x0D})
+    z.call({"cmd": "mouse", "target": "map", "action": "click", "cell": [w // 2, h // 2]})
+    s1, h1 = snap(), history(z)
+    z.call({"cmd": "tool.set", "brushSize": 5, "brushShape": "square"})
+    z.call({"cmd": "bag.set", "blocks": [0x01] + ctx["unused"][:2], "seed": 99})
+    z.call({"cmd": "selectBlock", "block": 0x01})
+    band = {"up": [edge[0], -2], "down": [edge[0], h + 1], "left": [-2, edge[1]], "right": [w + 1, edge[1]]}.get(side, [edge[0], -2])
+    z.call({"cmd": "mouse", "target": "map", "action": "dblclick", "cell": band})
+    time.sleep(1.0)
+    st = z.call({"cmd": "state"})
+    check(st["history"] == h1, f"袋で隣の帯をダブルクリックして開いたあと、描いた分は履歴に残らない（{h1}->{st['history']}）")
+    check(snap() == s1, "主マップと隣のマップの配置はダブルクリックの前と同じ")
+    reopen(0)
+
+
 # ---- 乱数の試験 ----
 
 
@@ -248,7 +377,10 @@ class Fuzz:
         z, r = self.z, self.rng
         reset_tools(z)
         z.call({"cmd": "tab", "name": "map"})
-        z.call({"cmd": "setField", "id": "map.autoMovement", "value": r.random() < 0.6})
+        auto = r.random() < 0.6
+        z.call({"cmd": "setField", "id": "map.autoMovement", "value": auto})
+        # 落ちたときにログだけで分かるように、この押下の設定を覚えて label に出す
+        self.setup: dict = {"帯": self.band, "自動で選ぶ": auto}
         kind = r.choices(
             ["pencil", "brush", "bag", "stamp", "smartPath", "autopen", "fill", "rect", "swap", "shift", "select", "movement"],
             weights=[2, 4, 6, 1, 2, 2, 1, 1, 1, 1, 1, 2],
@@ -257,10 +389,14 @@ class Fuzz:
         end = self.near(start) if r.random() < 0.85 else None
         spec: dict = {"target": "map", "start": start, "end": end, "mods": {}}
         if kind in ("brush", "bag"):
-            z.call({"cmd": "tool.set", "brushSize": r.randint(1, 9), "brushShape": r.choice(["square", "circle"])})
+            size, shape = r.randint(1, 9), r.choice(["square", "circle"])
+            z.call({"cmd": "tool.set", "brushSize": size, "brushShape": shape})
+            self.setup["ブラシ"] = f"{size}{shape}"
         if kind == "bag":
             blocks = r.sample([0x01, 0x02, 0x0D, 0x0F, 0x10, 0x11, 0x0E] + self.ctx["unused"], r.randint(2, 4))
-            z.call({"cmd": "bag.set", "blocks": blocks, "seed": r.randint(1, 10**6), "weights": [r.randint(1, 9) for _ in blocks]})
+            bag = {"blocks": blocks, "seed": r.randint(1, 10**6), "weights": [r.randint(1, 9) for _ in blocks]}
+            z.call({"cmd": "bag.set", **bag})
+            self.setup["袋"] = {"blocks": [hex(b) for b in blocks], "seed": bag["seed"], "weights": bag["weights"]}
             z.call({"cmd": "selectBlock", "block": blocks[0]})
         elif kind == "stamp":
             z.call({"cmd": "selectBlock", "blocks": [self.pick_block() for _ in range(4)], "width": 2})
@@ -268,8 +404,10 @@ class Fuzz:
             z.call({"cmd": "selectBlock", "blocks": POND, "width": 3})
             z.call({"cmd": "tool.set", "smartPath": True})
         elif kind == "autopen":
-            z.call({"cmd": "autopen.set", "active": True, "size": r.choice([1, 2, 3, 5])})
-            z.call({"cmd": "selectBlock", "block": r.choice([0x12B, 0x1C])})
+            size, block = r.choice([1, 2, 3, 5]), r.choice([0x12B, 0x1C])
+            z.call({"cmd": "autopen.set", "active": True, "size": size})
+            z.call({"cmd": "selectBlock", "block": block})
+            self.setup["オートペン"] = f"{size} {hex(block)}"
         elif kind == "fill":
             z.call({"cmd": "tool.set", "tool": "fill"})
             z.call({"cmd": "selectBlock", "block": self.pick_block()})
@@ -290,9 +428,12 @@ class Fuzz:
             z.call({"cmd": "selectBlock", "block": self.pick_block()})
         elif kind == "movement":
             z.call({"cmd": "tab", "name": "movement"})
-            z.call({"cmd": "tool.set", "brushSize": r.randint(1, 9), "brushShape": r.choice(["square", "circle"])})
+            size, shape, value = r.randint(1, 9), r.choice(["square", "circle"]), r.choice([0x00, 0x01, 0x0C, 0x04])
+            z.call({"cmd": "tool.set", "brushSize": size, "brushShape": shape})
             spec["target"] = "movement"
-            z.call({"cmd": "selectMovement", "value": r.choice([0x00, 0x01, 0x0C, 0x04])})
+            z.call({"cmd": "selectMovement", "value": value})
+            self.setup["ブラシ"] = f"{size}{shape}"
+            self.setup["移動許可"] = hex(value)
         else:
             z.call({"cmd": "selectBlock", "block": self.pick_block()})
         return kind, spec
@@ -304,7 +445,7 @@ class Fuzz:
         self.press(target, start, end, **mods)
         after = self.snapshot()
         h1 = history(z)
-        label = f"#{n} {kind} {start}->{end} {mods}"
+        label = f"#{n} {kind} {start}->{end} {mods} {getattr(self, 'setup', {})}"
         if after == before:
             # 同じ値を書いた（塗りつぶしで同じブロック・同じ移動許可など）ときは、履歴 +1 でもよい（今までどおり）
             if h1 == h0 + 1:
@@ -375,7 +516,13 @@ def check_fuzz(z: Zigzagu, ctx: dict) -> None:
     check(f.ok >= ctx["trials"] // 2, f"書いた押下が半分以上ある（{f.ok}）")
 
 
-CHECKS = {"bagUnused": check_bag_unused, "bagTriple": check_bag_triple, "waitUndo": check_wait_undo, "fuzz": check_fuzz}
+CHECKS = {
+    "bagUnused": check_bag_unused,
+    "bagTriple": check_bag_triple,
+    "waitUndo": check_wait_undo,
+    "pressUndo": check_press_undo,
+    "fuzz": check_fuzz,
+}
 
 
 def main() -> int:

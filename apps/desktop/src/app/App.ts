@@ -118,6 +118,7 @@ export class App implements ActionTarget {
     currentMap: () => (this.state.map ? { id: this.state.map.id, section: this.state.map.doc.header.regionMapSectionId } : null),
     openMap: (id) => this.openMap(id),
     exportMaps: () => this.exportMaps(false),
+    afterPainting: (step) => this.extras.afterPainting(step),
   });
   /** コネクションマネージャーの別ウィンドウの受け手（#561。初めて開くときに読み込む）。 */
   private connectionsValue: Promise<ConnectionHost> | null = null;
