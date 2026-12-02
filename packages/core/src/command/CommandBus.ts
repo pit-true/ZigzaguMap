@@ -1,4 +1,5 @@
 import type { Command, CommandRecord, EditorContext } from "./Command.js";
+import { CommandGroup } from "./CommandGroup.js";
 
 /** CommandBus が知らせる出来事の種類。 */
 export type CommandEventType = "execute" | "undo" | "redo" | "clear";
@@ -14,6 +15,12 @@ export interface CommandEvent {
 export interface ExecuteOptions {
   /** 直前のコマンドにまとめる（まとめられなければ普通に積む）。ドラッグ中の 2 回目以降に使う。 */
   readonly merge?: boolean;
+  /**
+   * 履歴の先頭がこのコマンドなら、そこへまとめる。まとめられない種類（`paintCells` と `paintBlocks` など）なら、
+   * 2 つを 1 つの `group` にして先頭を置き換える。先頭が違う（ほかの操作が積まれた・元に戻した）ときは普通に積む。
+   * マウスのボタンを押してから離すまでの描画を、必ず履歴 1 件にするため（#574）。`merge` より先に見る。
+   */
+  readonly into?: Command;
 }
 
 /** 購読者。 */
@@ -30,14 +37,20 @@ export class CommandBus {
   /**
    * コマンドを実行して履歴に積む。リドゥの履歴は消える。
    * `merge` を指定すると、直前のコマンドがまとめられる場合は履歴を増やさずにまとめる。
+   * 戻り値は、`command` を入れた履歴の 1 件（積んだなら `command`、まとめたならまとめた先、`into` で group にしたならその group）。
    */
-  execute(command: Command, options: ExecuteOptions = {}): void {
+  execute(command: Command, options: ExecuteOptions = {}): Command {
     command.do(this.context);
     const last = this.done[this.done.length - 1];
-    const merged = options.merge === true && this.undone.length === 0 && last?.merge?.(command) === true;
-    if (!merged) this.done.push(command);
+    let entry: Command = command;
+    if (options.into !== undefined && last !== undefined && last === options.into && this.undone.length === 0) {
+      if (last.merge?.(command) === true) entry = last;
+      else this.done[this.done.length - 1] = entry = new CommandGroup([last, command]);
+    } else if (options.into === undefined && options.merge === true && this.undone.length === 0 && last?.merge?.(command) === true) entry = last;
+    else this.done.push(command);
     this.undone.length = 0;
     this.emit({ type: "execute", command });
+    return entry;
   }
 
   /** 直前のコマンドを取り消す。取り消すものが無ければ false。 */

@@ -1,6 +1,7 @@
 import { CommandGroup, resolveCell, type BlockGrid, type Command, type MapId } from "@zigzagumap/core";
 import type { EditorState } from "../app/EditorState";
 import type { NeighborService } from "../app/neighbors/NeighborService";
+import { jaNeighbors } from "../i18n/ja.neighbors";
 import type { Cell } from "../ui/map/MapView";
 
 /** 画面のマスが指す、マップとそのマップの中のマス。 */
@@ -21,10 +22,16 @@ export interface MapWrites<T> {
 /** ダブルクリックとみなす 2 回の押下の間（ms）。Windows の設定の最大（900ms）より長めに取る。 */
 export const DOUBLE_CLICK_MS = 1500;
 
-/** 左ボタンの 1 回の押下で描いたもの（ダブルクリックでマップを開くときに取り消す）。 */
+/**
+ * 左ボタンの 1 回の押下で描いたもの。押してから離すまでの描画を履歴 1 件にまとめるのと（#574）、
+ * ダブルクリックでマップを開くときに取り消すのに使う。
+ */
 interface Press {
   readonly at: number;
-  /** この押下で履歴に積んだコマンド（まとめたものは最初の 1 つに入る）。 */
+  /**
+   * この押下で履歴に積んだもの（ふつうは 1 件。最後のものが、続きの描画をまとめる先）。
+   * 途中でほかの操作が積まれた・元に戻したときだけ、2 件目からが入る。
+   */
   readonly commands: Command[];
 }
 
@@ -45,6 +52,8 @@ export class MapCells {
   /** 最近の押下（新しい順に 2 つまで）と、押している間の押下。 */
   private presses: Press[] = [];
   private pressing: Press | null = null;
+  /** 隣のマップの読み込みのあとに、さらに待つ時間（ms。自動操作の `paint.loadDelay` で入れるテスト用。ふつうは 0）。 */
+  loadDelayMs = 0;
 
   constructor(private readonly state: EditorState) {}
 
@@ -120,6 +129,7 @@ export class MapCells {
       if (session.project.loaded(id)) continue;
       ok = (await session.project.load(id).then(() => true).catch(() => false)) && ok;
     }
+    if (this.loadDelayMs > 0) await new Promise((r) => setTimeout(r, this.loadDelayMs));
     return ok;
   }
 
@@ -132,26 +142,60 @@ export class MapCells {
   /**
    * `ids` のマップを読み込んでから、`make` で作ったコマンドを 1 回の操作として実行する。読み込みが要らなければすぐ実行し、
    * 要るときは読み込んでから実行する（その間の操作は順に待たせる）。
+   *
+   * 押している間（`pressStart` から `pressEnd` まで）の描画は、`merge` によらず履歴 1 件にする（#574）。
+   * この押下でまだ何も積んでいなければ新しく積み（前の操作にはまとめない）、積んでいればそこへまとめる
+   * （種類の違うコマンドは `group` にする。`CommandBus.execute` の `into`）。まとめる先は、この押下で積んだものが
+   * 履歴の先頭にあるときだけ。押下は呼んだときのものを使うので、読み込みを待って離したあとに実行されても同じ押下に入る。
+   * 押下の外の書き込み（マップ作成補助・自動操作など）は今までどおり `merge` に従う。
+   * 押下の中で `merge=false` が来るのは押した直後の 1 回目だけなので、この押下ですでに積んだあとに `merge=false` で
+   * 来たもの（離したのが届かず押下の記録が残っている間の、マップ作成補助・貼り付けなど）は押下の外として扱う。
    */
   run(ids: readonly MapId[], make: () => Command[], forDrag: boolean, merge: boolean): void {
     const session = this.state.session;
     if (!session) return;
-    const press = this.pressing;
+    const pressing = this.pressing;
+    const press = pressing && (merge || pressing.commands.length === 0) ? pressing : null;
     const exec = (): void => {
       const command = this.combine(make(), forDrag);
       if (!command) return;
-      session.bus.execute(command, { merge });
-      // まとめられずに積まれたものだけを覚える（まとめたものは前のコマンドを戻せば一緒に戻る）
-      if (press && session.bus.last === command) press.commands.push(command);
+      if (!press) {
+        session.bus.execute(command, { merge });
+        return;
+      }
+      const into = press.commands[press.commands.length - 1];
+      const entry = session.bus.execute(command, into ? { into } : {});
+      if (into && entry !== command) press.commands[press.commands.length - 1] = entry;
+      else press.commands.push(entry);
     };
     if (this.queued === 0 && !this.needsLoad(ids)) return exec();
+    void this.enqueue(async () => {
+      if (!(await this.ensureLoaded(ids))) {
+        if (this.state.session === session) this.state.setStatus(jaNeighbors.loadFailedPaint, undefined, true);
+        return;
+      }
+      if (this.state.session === session) exec();
+    }).catch(() => undefined);
+  }
+
+  /** 読み込みを待っている書き込みがあるか（あれば、元に戻す・やり直すはそれを待つ。#574）。 */
+  get pending(): boolean {
+    return this.queued > 0;
+  }
+
+  /**
+   * 読み込みを待っている書き込みのあとに `step` を実行する（その間に並んだ書き込みは `step` のあと）。
+   * 元に戻す・やり直すを、待っている塗りの処理が終わってから行うのに使う（#574）。
+   */
+  enqueue<T>(step: () => T | Promise<T>): Promise<T> {
     this.queued++;
-    this.queue = this.queue
-      .then(async () => {
-        if ((await this.ensureLoaded(ids)) && this.state.session === session) exec();
-      })
-      .catch(() => undefined)
-      .finally(() => this.queued--);
+    const result = this.queue.then(step);
+    this.queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    void this.queue.then(() => this.queued--);
+    return result;
   }
 
   /**

@@ -94,6 +94,10 @@ python tests/automation/automation_dialog_check.py --rom <素の BPRJ のコピ�
     # 名前ごとに起動し直し、15 秒で返らない命令は失敗に数える
 python tests/automation/tool_check.py --rom <素の BPRJ のコピー> --exe <zigzagumap.exe> [--shots <フォルダ>] [--work <作業フォルダ>] [--only <名前> ...]
     # Phase5 の描く道具（#388〜#390）。名前は fill・line・smartPath・shift・resize。出力は --work（既定は一時フォルダ）に書く。ROM には書かない
+python tests/automation/press_history_check.py --rom <素の BPRJ のコピー> --exe <zigzagumap.exe> [--seed 574] [--trials 240] [--only <名前> ...]
+    # 1 回の押下が履歴 1 件になること（#574）。名前は bagUnused・bagTriple・waitUndo・pressUndo（押したままの元に戻す・やり直すと、ダブルクリックで開くときの取り消し）・fuzz（種を固定した乱数で道具・ブラシ・袋・位置を変えて描く）
+python tests/automation/press_history_fuzz.py --rom <素の BPRJ のコピー> --exe <zigzagumap.exe> [--seed 20261202] [--trials 320] [--maps 3.0,3.1] [--log <ログ>]
+    # #574 のもう 1 つの乱数の試験。曲がる・戻るドラッグ、いくつかのマップと隣の帯、続けて 2〜5 回の元に戻す、絵（canvasPng）も比べる
 ```
 
 本文は JSON 1 件で、返事は `{"ok":true,"result":...}` か `{"ok":false,"error":"..."}` です。
@@ -107,7 +111,7 @@ python tests/automation/tool_check.py --rom <素の BPRJ のコピー> --exe <zi
 | `selectMap` | `bank`、`map` | マップを開く。返事の `switchMs` は切り替えにかかった時間 |
 | `tab` | `name`（`map` / `movement` / `event` / `wild` / `header`） | タブを切り替える |
 | `command` | `name`、`args` | CommandRegistry のコマンドを実行する（例: `{"cmd":"command","name":"paintBlocks","args":{"bank":3,"map":0,"cells":[{"x":5,"y":5,"block":9}]}}`）。`group` の中や `targets` で 2 枚以上のマップを変えるときは、そのマップも先に読み込む。変わったマップには全部未出力の印が付く |
-| `undo` / `redo` | | 元に戻す／やり直す |
+| `undo` / `redo` | | 元に戻す／やり直す。隣のマップの読み込みを待っている描画があれば、それが済んでから行う（#574。待つものが無ければすぐ） |
 | `export` | `dir`（素の ROM では必須） | 出力する。返事は書いたファイルと消したファイル |
 | `selectBlock` | `block`、または `blocks` と `width` | 選択中のブロックの値を直接変える（パレットのクリックは `mouse` の `palette`） |
 | `action` | `id` | メニューのアクションを ID で実行する（例: `view.grid`。有効かどうかは見ない） |
@@ -478,6 +482,7 @@ trainers.json の編集は `command` の `setTrainer`（`{"trainer": {...}}`。�
 | `tool.fill` | `cell`（`[x, y]`。主マップの左上が原点。隣の帯の上も指せる）、`magic`（true でマジック塗り）、`tab`（`map` / `movement`。省略で表示中のタブ） | 塗りつぶしを 1 回行う（道具の設定は変えない）。返事の `count` は塗ったマスの数と、`selection` と同じもの |
 | `select.state` | `tab`（`map` / `movement`。省略で表示中のタブ） | 範囲の選択（#516）。今の選択 `rect`（`[x, y, 幅, 高さ]`。無ければ null） |
 | `select.move` | `rect`（`[x, y, 幅, 高さ]`）、`dx`、`dy`、`tab` | 矩形を選んで `dx`・`dy` だけ動かす（選択の道具でドラッグして離したのと同じ 1 回の操作。マップの端で止める）。道具の設定は変えない。返事は動かした量 `moved`（`[dx, dy]`。動かなければ null）、動かした後の選択 `rect` と、`selection` と同じもの |
+| `paint.loadDelay` | `ms`（省略で今の値を返すだけ） | 隣のマップへはみ出して描くときの読み込みを、さらに `ms` ミリ秒待たせる（マップタブと移動エリアタブ。0 で戻す）。読み込みを待っている間の元に戻す（#574）を確かめるテスト用。返事は今の値 `ms` と、待っている描画があるか `pending` |
 | `tool.shift` | `dx`、`dy` | 表示中のマップをずらす（マップシフトのドラッグを離したときと同じ 1 回のコマンド `shiftMap`） |
 | `tool.resize` | `left`・`right`・`up`・`down`（広げるマス数。負なら縮める）、`fill`（`edge`（既定。端のコピー）/ `border`（境界ブロック）/ `selection`（選んでいるブロック）） | 対話式リサイズのウィンドウの OK と同じ。返事は実行できたか `done`、変えたあとの大きさ `width`・`height`、開いているダイアログ `dialogs`（できなかったときはエラーのダイアログを出したまま、3 秒待たずに返す） |
 | `tool.resizeDialog` | | 対話式リサイズのウィンドウ「マップの大きさと位置」を開いてすぐ返す。返事は `dialogs` |

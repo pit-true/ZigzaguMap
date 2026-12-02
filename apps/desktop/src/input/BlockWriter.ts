@@ -1,3 +1,4 @@
+import type { MapId } from "@zigzagumap/core";
 import type { EditorState } from "../app/EditorState";
 import { jaPen } from "../i18n/ja.pen";
 import type { Cell } from "../ui/map/MapView";
@@ -28,8 +29,10 @@ export class BlockWriter implements AutoPenHost {
   /**
    * 画面のマスの一覧を書く。`forDrag` はドラッグで続けて描く操作（`merge` なら前の操作にまとめる）。
    * `ownMovements` は、移動許可を持つマスだけ移動許可も書く（袋・自動で選んだもの）。それ以外は「移動許可も貼る」に従う。
+   * `keepMovements` は、移動許可を持たないマスに書くときのマスの移動許可を入れて、いつも paintCells にする
+   * （袋で移動許可を自動で選ぶとき。1 回のドラッグのコマンドの種類をそろえる。#574）。
    */
-  write(list: readonly FillCell[], forDrag: boolean, merge: boolean, ownMovements = false): void {
+  write(list: readonly FillCell[], forDrag: boolean, merge: boolean, ownMovements = false, keepMovements = false): void {
     // マップごとにそのマップのタイルセットで 3 層の次の番号を見る（#337）
     let skipped = 0;
     const groups = this.cells.split(list).flatMap((g) => {
@@ -44,10 +47,17 @@ export class BlockWriter implements AutoPenHost {
     const withMovements = ownMovements || this.state.settings.data.pasteMovements;
     this.cells.run(
       groups.map((g) => g.id),
-      () => groups.flatMap((g) => cellsCommand(g.id, alwaysInside, g.cells, withMovements) ?? []),
+      () => groups.flatMap((g) => cellsCommand(g.id, alwaysInside, keepMovements ? this.withCurrentMovements(g.id, g.cells) : g.cells, withMovements) ?? []),
       forDrag,
       merge,
     );
+  }
+
+  /** 移動許可を持たないマスに、今のマスの移動許可を入れる（書く直前に呼ぶ。読めないマップならそのまま）。 */
+  private withCurrentMovements(id: MapId, list: readonly FillCell[]): readonly FillCell[] {
+    const grid = this.cells.gridOf(id);
+    if (!grid) return list;
+    return list.map((c) => (c.movement === undefined ? { ...c, movement: grid.getMovement(c.x, c.y) } : c));
   }
 
   /** 決めたマスを書く（ドラッグの続きは 1 回の操作にまとめる。マップ作成補助）。 */

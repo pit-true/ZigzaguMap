@@ -65,17 +65,37 @@ export class CommandGroup implements Command {
   /**
    * 実行済みの `next`（まとめたものか 1 つのコマンド）を自分にまとめる（2 枚のマップにまたがるドラッグを 1 回の操作にするため。Phase3 #234）。
    * 中のコマンドごとに、同じ種類・同じマップのものへまとめ、まとめられないものは後ろに足す（取り消しでは足したものから戻す）。
+   * まとめる先は後ろから探し、同じマップ（か、マップの分からないもの）に書くコマンドを越えては探さない
+   * （越えてまとめると、取り消しの順が書いた順と合わなくなる。#574）。
    * まとめられるのは、中のコマンドが全部 `merge` を持つときだけ。
    */
   merge(next: Command): boolean {
     const incoming = next instanceof CommandGroup ? next.commands : [next];
     if (incoming.length === 0 || !this.commands.every((c) => typeof c.merge === "function") || !incoming.every((c) => typeof c.merge === "function")) return false;
     for (const c of incoming) {
-      if (!this.commands.some((own) => own.merge!(c))) this.commands.push(c);
+      if (!this.mergeIntoOwn(c)) this.commands.push(c);
     }
     this.argsValue = CommandGroup.argsOf(this.commands);
     return true;
   }
+
+  private mergeIntoOwn(c: Command): boolean {
+    const key = mapKeyOf(c);
+    for (let i = this.commands.length - 1; i >= 0; i--) {
+      const own = this.commands[i]!;
+      if (own.merge!(c)) return true;
+      const ownKey = mapKeyOf(own);
+      if (key === null || ownKey === null || key === ownKey) return false;
+    }
+    return false;
+  }
+}
+
+/** コマンドが書くマップ（引数の `bank`・`map`。分からなければ null）。 */
+function mapKeyOf(c: Command): string | null {
+  const bank = c.args["bank"];
+  const map = c.args["map"];
+  return typeof bank === "number" && typeof map === "number" ? `${bank}.${map}` : null;
 }
 
 /**

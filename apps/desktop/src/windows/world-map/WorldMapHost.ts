@@ -24,6 +24,8 @@ export interface WorldMapHostTarget {
   openMap(id: MapId): Promise<void>;
   /** 出力（Ctrl+S）。 */
   exportMaps(): Promise<unknown>;
+  /** 隣のマップの読み込みを待っている描画が済んでから `step` を実行する（元に戻す・やり直す。#574）。 */
+  afterPainting<T>(step: () => T): T | Promise<T>;
 }
 
 /**
@@ -71,10 +73,11 @@ export class WorldMapHost {
       case "command":
         session.bus.execute(session.registry.create(request.record));
         return null;
+      // 待つ間に ROM を開き直したら、新しい履歴は動かさない
       case "undo":
-        return session.bus.undo();
+        return this.target.afterPainting(() => this.target.session() === session && session.bus.undo());
       case "redo":
-        return session.bus.redo();
+        return this.target.afterPainting(() => this.target.session() === session && session.bus.redo());
       case "export":
         return this.target.exportMaps();
       case "openMap": {

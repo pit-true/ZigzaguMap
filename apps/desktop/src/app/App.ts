@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { isWorkMapId, type MapId } from "@zigzagumap/core";
+import { isWorkMapId, type CommandBus, type MapId } from "@zigzagumap/core";
 import { ja } from "../i18n/ja";
 import { messageBox } from "../ui/MessageBox";
 import { MapImage } from "../ui/map/MapImage";
@@ -118,6 +118,7 @@ export class App implements ActionTarget {
     currentMap: () => (this.state.map ? { id: this.state.map.id, section: this.state.map.doc.header.regionMapSectionId } : null),
     openMap: (id) => this.openMap(id),
     exportMaps: () => this.exportMaps(false),
+    afterPainting: (step) => this.extras.afterPainting(step),
   });
   /** コネクションマネージャーの別ウィンドウの受け手（#561。初めて開くときに読み込む）。 */
   private connectionsValue: Promise<ConnectionHost> | null = null;
@@ -544,16 +545,31 @@ export class App implements ActionTarget {
 
   // ---- 編集 ----
 
-  /** 元に戻す。 */
+  /** 元に戻す（隣のマップの読み込みを待っている描画があれば、それが済んでから。#574）。 */
   undo(): void {
-    const bus = this.state.session?.bus;
-    if (bus && !bus.undo()) this.state.setStatus(ja.nothingToUndo);
+    this.afterPainting((bus) => {
+      if (!bus.undo()) this.state.setStatus(ja.nothingToUndo);
+    });
   }
 
-  /** やり直す。 */
+  /** やり直す（隣のマップの読み込みを待っている描画があれば、それが済んでから。#574）。 */
   redo(): void {
-    const bus = this.state.session?.bus;
-    if (bus && !bus.redo()) this.state.setStatus(ja.nothingToRedo);
+    this.afterPainting((bus) => {
+      if (!bus.redo()) this.state.setStatus(ja.nothingToRedo);
+    });
+  }
+
+  /**
+   * 今のセッションの履歴を、読み込みを待っている描画（`MapExtras.afterPainting`）のあとで動かす。待つものが無ければすぐ。
+   * 待つ間に ROM を開き直したら何もしない。
+   */
+  private afterPainting(step: (bus: CommandBus) => void): void {
+    const session = this.state.session;
+    if (!session) return;
+    const r = this.extras.afterPainting(() => {
+      if (this.state.session === session) step(session.bus);
+    });
+    if (r instanceof Promise) r.catch((e: unknown) => this.showError(e));
   }
 
   /** マップ一覧を作り直す（マップを加えた・取り消した・差し替えたとき、マップファイルを登録したとき）。 */

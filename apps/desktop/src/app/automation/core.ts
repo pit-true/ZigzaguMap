@@ -106,8 +106,16 @@ export const coreCommands: CommandTable = {
     return null;
   },
   command,
-  undo: (app) => requireSession(app).bus.undo(),
-  redo: (app) => requireSession(app).bus.redo(),
+  // 隣のマップの読み込みを待っている描画があれば、それが済んでから（#574）
+  // 待つ間に ROM を開き直したら、新しい履歴は動かさない
+  undo: (app) => {
+    const session = requireSession(app);
+    return app.extras.afterPainting(() => app.state.session === session && session.bus.undo());
+  },
+  redo: (app) => {
+    const session = requireSession(app);
+    return app.extras.afterPainting(() => app.state.session === session && session.bus.redo());
+  },
   export: async (app, req) => {
     const dir = typeof req["dir"] === "string" ? req["dir"] : undefined;
     const session = requireSession(app);
