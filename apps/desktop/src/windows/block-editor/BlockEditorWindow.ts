@@ -16,6 +16,7 @@ import { jaBlockEditor as t } from "../../i18n/ja.blockEditor";
 import { jaBlockTools as tt } from "../../i18n/ja.blockTools";
 import { askYesNo, showError } from "../../ui/MessageBox";
 import { openDialogs } from "../../ui/Dialog";
+import { isTyping } from "../../input/keyGuards";
 import { installToolAutomation } from "../toolAutomation";
 import type { ToolClient } from "../ToolClient";
 import { TilesetModel } from "../TilesetModel";
@@ -167,8 +168,7 @@ export class BlockEditorWindow {
     );
     document.addEventListener("keydown", (e) => {
       if (e.defaultPrevented) return;
-      const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+      if (isTyping(e)) return;
       if (openDialogs.length > 0) return;
       const id = menuShortcut(e);
       const run = id ? actions[id] : undefined;

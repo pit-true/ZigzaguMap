@@ -54,7 +54,7 @@ export class PenExtras {
     // P: オートペンの切り替え（マップタブ。入力欄の中と、後ろを覆うダイアログの間は反応しない）
     document.addEventListener("keydown", (e) => {
       if (e.defaultPrevented || e.metaKey || !matchesKey("pen.autoPen", e)) return;
-      if (state.tab !== "map" || !state.map || modalOpen() || isTyping(e.target)) return;
+      if (state.tab !== "map" || !state.map || modalOpen() || isTyping(e)) return;
       e.preventDefault();
       this.panel.setActive(!state.settings.data.autoPen);
     });

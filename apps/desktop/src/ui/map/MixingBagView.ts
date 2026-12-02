@@ -37,7 +37,7 @@ export class MixingBagView {
       state.setStatus(jaPaint.bagCleared);
     });
     document.addEventListener("keydown", (e) => {
-      if (this.hovered === null || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || modalOpen() || isTyping(e.target)) return;
+      if (this.hovered === null || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || modalOpen() || isTyping(e)) return;
       if (!/^[1-9]$/.test(e.key)) return;
       e.preventDefault();
       this.setWeight(this.hovered, Number(e.key));

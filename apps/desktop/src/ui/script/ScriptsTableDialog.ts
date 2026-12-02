@@ -10,6 +10,7 @@ import {
   type ScriptsTableProject,
 } from "@zigzagumap/core";
 import type { EditorState } from "../../app/EditorState";
+import { isTyping } from "../../input/keyGuards";
 import { jaScriptsTable as t } from "../../i18n/ja.scriptsTable";
 import { createDialog, dialogButton, handleDialogKeys, pressable, type DialogFrame } from "../Dialog";
 import { askYesNo, showError } from "../MessageBox";
@@ -206,7 +207,7 @@ export class ScriptsTableDialog {
   private keys(e: KeyboardEvent): void {
     if (!e.ctrlKey || e.altKey) return;
     const key = e.key.toUpperCase();
-    const typing = e.target instanceof HTMLInputElement;
+    const typing = isTyping(e);
     if (key === "S") {
       e.preventDefault();
       void this.host.exportMaps(false);

@@ -1,6 +1,7 @@
 import { BLOCK_ID_MASK, ConnectionDirection, type MapId } from "@zigzagumap/core";
 import type { EditorState, TabId } from "../../app/EditorState";
 import { matchesKey, releasesKey } from "../../app/keymap";
+import { isTyping } from "../../input/keyGuards";
 import { renderBand } from "../../app/neighbors/NeighborService";
 import { TilesetView } from "../../app/TilesetView";
 import { tintGeneration } from "../../app/timeOfDay/activeTint";
@@ -27,13 +28,6 @@ let spaceHeld = false;
 const holders = new Set<DiveOverlay>();
 let installed = false;
 
-function isTyping(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  if (!el) return false;
-  if (el instanceof HTMLInputElement) return !["checkbox", "radio", "button"].includes(el.type);
-  return el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable || el.tagName === "BUTTON";
-}
-
 function installKeys(): void {
   if (installed) return;
   installed = true;
@@ -43,7 +37,7 @@ function installKeys(): void {
     for (const h of holders) void h.update();
   };
   document.addEventListener("keydown", (e) => {
-    if (!matchesKey("dive.hold", e) || isTyping(e.target)) return;
+    if (!matchesKey("dive.hold", e) || isTyping(e)) return;
     if (![...holders].some((h) => h.active)) return;
     // 押している間のスクロールを止める
     e.preventDefault();

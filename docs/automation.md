@@ -115,14 +115,16 @@ python tests/automation/press_history_fuzz.py --rom <素の BPRJ のコピー> -
 | `export` | `dir`（素の ROM では必須） | 出力する。返事は書いたファイルと消したファイル |
 | `selectBlock` | `block`、または `blocks` と `width` | 選択中のブロックの値を直接変える（パレットのクリックは `mouse` の `palette`） |
 | `action` | `id` | メニューのアクションを ID で実行する（例: `view.grid`。有効かどうかは見ない） |
-| `key` | `key`、`ctrl`・`alt`・`shift`、`id`（省略可）、`type`（省略可。`down` で押すだけ、`up` で離すだけ） | キー操作をまねる（メニューの確認用）。`id` を付けるとその部品へ送る（トラックバーの PageUp など）。Ctrl を押している間の表示（#238）は `{"cmd":"key","key":"Control","ctrl":true,"type":"down"}` で押し、`{"cmd":"key","key":"Control","type":"up"}` で離す |
-| `mouse` | `target`（`map` / `movement` / `event` / `palette` / `border` / `movementPalette`）か `id`、位置は `cell: [x, y]`（マス。中央を押す）か `px: [x, y]`（部品の左上からの表示上の画素）、`action`（`click`（既定）/ `dblclick` / `rightClick` / `drag` / `hover` / `down` / `move` / `up`）、`drag` は `to: [x, y]`（マス）か `toPx` と `steps`（既定 8）、`button`（`left` / `right` / `middle` / `back` / `forward`。`back`・`forward` はサイドボタンで、マップの履歴を戻る・進む #237）、`ctrl`、`shift` | マウス操作。実際のマウスは動かさず、部品へ pointer・mouse・click・dblclick・contextmenu の出来事を実際の操作と同じ順に送る（画面側は人の操作と同じ処理を通る）。拡大表示は設定から読む。返事は選択中のブロック・移動許可・イベントとステータスバー |
+| `key` | `key`、`ctrl`・`meta`・`alt`・`shift`、`id`（省略可）、`type`（省略可。`down` で押すだけ、`up` で離すだけ） | キー操作をまねる（メニューの確認用）。`id` を付けるとその部品へ、省くとフォーカスのある部品（無ければ本文）へ送る（トラックバーの PageUp など）。Ctrl を押している間の表示（#238）は `{"cmd":"key","key":"Control","ctrl":true,"type":"down"}` で押し、`{"cmd":"key","key":"Control","type":"up"}` で離す。返事は送った先の部品 `target`（`ui.focused` と同じ形。本文なら null）と、keydown が取り消されたか `prevented`（ショートカットなどが受けたら true。#573）。合成のキーなので、プルダウンの項目が変わるなどの部品の既定の動きは起きない |
+| `mouse` | `target`（`map` / `movement` / `event` / `palette` / `border` / `movementPalette`）か `id`、位置は `cell: [x, y]`（マス。中央を押す）か `px: [x, y]`（部品の左上からの表示上の画素）、`action`（`click`（既定）/ `dblclick` / `rightClick` / `drag` / `hover` / `down` / `move` / `up`）、`drag` は `to: [x, y]`（マス）か `toPx` と `steps`（既定 8）、`button`（`left` / `right` / `middle` / `back` / `forward`。`back`・`forward` はサイドボタンで、マップの履歴を戻る・進む #237）、`ctrl`、`shift` | マウス操作。実際のマウスは動かさず、部品へ pointer・mouse・click・dblclick・contextmenu の出来事を実際の操作と同じ順に送る（画面側は人の操作と同じ処理を通る）。拡大表示は設定から読む。マップなどを押すと、人の操作と同じく、ほかの部品に残っているフォーカスが外れる（#573）。押下は全部のボタンを離した `up` で終わる（合成の `move` は `button` を省くと buttons が 0 だが、押下は続く）。返事は選択中のブロック・移動許可・イベントとステータスバー |
 | `pointer`（別名） | `target`、`type`（`down` / `move` / `up`）、`x`・`y`（画素）、`button`、`ctrl`、`shift` | `mouse` の `action`・`px` と同じ（古い名前） |
 | `event.mouse`（別名） | `action`（`click` / `drag` / `dblclick` / `hover`）、`x`、`y`、`toX`、`toY`（マス） | `mouse` の `target: "event"` と同じ（古い名前） |
 | `selectMovement` | `value` | 移動許可の選択を変える（移動エリアタブなら、パレットのそのマスを左クリックするのと同じ） |
 | `selection` | | 選択中のブロック（`block`）・移動許可（`movement`）・イベント（`event`: 種別・番号・数）とステータスバー |
-| `getField` | `id` | 部品の状態。`id` はアプリ独自の ID（`data-auto-id`）か AdvanceMap の部品名（`field:Txt_PosX`）。返事は `value`（入力欄の文字、コンボは選んでいる項目の文字、チェックは true / false、ラベルは文字）、`enabled`、`visible`、`autoId`、`amName`、`title`（ヒントの文字）、`classes`（CSS のクラス）、コンボなら `index` と `options`（64 件を超えるときは件数）、入力欄なら `readOnly` と `focused`（フォーカスがあるか） |
-| `setField` | `id`、`value` | 部品に値を入れ、人が入力したときと同じく `input` → `change` を送る。コンボは番号か項目の文字、チェックは true / false。返事は `getField` と同じものと、開いているダイアログ（`dialogs`） |
+| `getField` | `id` | 部品の状態。`id` はアプリ独自の ID（`data-auto-id`）か AdvanceMap の部品名（`field:Txt_PosX`）。返事は `value`（入力欄の文字、コンボは選んでいる項目の文字、チェックは true / false、ラベルは文字）、`enabled`、`visible`、`autoId`、`amName`、`title`（ヒントの文字）、`classes`（CSS のクラス）、コンボなら `index` と `options`（64 件を超えるときは件数）、`focused`（フォーカスがあるか。どの部品でも）、入力欄なら `readOnly` |
+| `setField` | `id`、`value`、`focus`（省略可） | 部品に値を入れ、人が入力したときと同じく `input` → `change` を送る。コンボは番号か項目の文字、チェックは true / false。返事は `getField` と同じものと、開いているダイアログ（`dialogs`）。ふだんはフォーカスを動かさない（入力欄は最後に外す）。`focus: true` なら、人がマウスで使ったときと同じく、入れる前にフォーカスを入れて、そのまま残す（#573） |
+| `focus` | `id`（省略可） | 部品にフォーカスを入れる（`id` を省くと、今のフォーカスを外す）。返事は `focused`（`ui.focused` と同じ形）。キーの入力先の確認用（#573） |
+| `ui.focused` | | 今フォーカスのある部品 `focused`（`id`（`data-auto-id`）、`amName`、`tag`（`select` など）、`type`（INPUT の type））。本文だけなら null。`state` の `focus` と `getField` の `focused` でも見られる |
 | `click` | `id` | ボタンなどを押す（無効なら失敗）。返事は開いているダイアログ |
 | `ui.list` | `root`（省略可） | 部品の一覧（ID、AdvanceMap の部品名、値、有効か、表示されているか）。`root` に ID を渡すとその中だけ |
 | `ui.type` | `id`、`text` | 1 文字ずつ入力する |
@@ -130,7 +132,7 @@ python tests/automation/press_history_fuzz.py --rom <素の BPRJ のコピー> -
 | `canvasPng` | `target`（`map` / `movement` / `event` / `palette` / `border` / `movementPalette`。古い形の `tab` も可。省略時は表示中のタブのマップ）か `id`（部品。`field:RandBox` など） | Canvas を PNG（Base64）で返す。マップは重ね描きとグリッド、ブロックパレットは選択の枠とグリッドを含む。表示の大きさ（拡大表示なら 2 倍）で、タブが隠れていても撮れる |
 | `screenshot` | | ウィンドウ全体を PNG（Base64）で返す（PrintWindow で取るので前面に出さない） |
 | `cells` | | 表示中のマップの配置とボーダーの値 |
-| `state` | | 開いている ROM・プロジェクト・マップ（`map` は番号・名前・大きさと、主・副タイルセットのポインタ値 `primaryTileset`・`secondaryTileset`）、タブ、選択中のブロック、未出力のマップ、履歴の数、ステータスバー、ダイアログ、個人設定、`profile`、時間の記録、`jsHeap`（JavaScript のヒープ、MB）、`openedUrls`（ヘルプのリンクなどで開こうとした外部の URL。新しい順。自動操作のときはブラウザを開かない） |
+| `state` | | 開いている ROM・プロジェクト・マップ（`map` は番号・名前・大きさと、主・副タイルセットのポインタ値 `primaryTileset`・`secondaryTileset`）、タブ、選択中のブロック、未出力のマップ、履歴の数、ステータスバー、ダイアログ、個人設定、`profile`、時間の記録、`jsHeap`（JavaScript のヒープ、MB）、`openedUrls`（ヘルプのリンクなどで開こうとした外部の URL。新しい順。自動操作のときはブラウザを開かない）、`focus`（今フォーカスのある部品。`ui.focused` と同じ形） |
 | `status` | | ステータスバーの各欄（`panels`: 画面に出ている欄の文字列を左から。隠している補助の欄・接続の注意は入れない）と `left`・`right`・`error` |
 | `title` | | 題名（`document`: ページの題名、`window`: ウィンドウの題名） |
 | `dialogs` | | 開いているダイアログの一覧（開いた順。最後が手前）。画面内のダイアログ（`kind: "app"`。題名・本文・ボタン・入力欄の値・モーダルか）と、ファイル・フォルダを選ぶダイアログ（`kind: "native"`。種類・題名・ボタン・入力欄（選ぶパス）・種類の絞り込み・初めのフォルダ） |
