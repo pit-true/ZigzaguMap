@@ -2,6 +2,9 @@ import { ShiftConnectionCommand, inverseOf, isVertical, type MapId, type Neighbo
 import type { EditorState } from "../../app/EditorState";
 import type { NeighborService } from "../../app/neighbors/NeighborService";
 import { jaNeighbors } from "../../i18n/ja.neighbors";
+import { jaPaint } from "../../i18n/ja.paint";
+import { pressLost, watchPressEnd } from "../../input/CellPointer";
+import { releaseFocusOnPress } from "../../input/pressFocus";
 import { showEditError } from "../form/inputErrors";
 import type { MapView } from "./MapView";
 import type { NeighborLayer } from "./NeighborLayer";
@@ -100,6 +103,7 @@ export class ConnectionHandles {
       // 下のマップへ描かないよう、ステージへは伝えない
       e.preventDefault();
       e.stopPropagation();
+      releaseFocusOnPress(el, e);
       try {
         el.setPointerCapture(e.pointerId);
       } catch {
@@ -111,6 +115,7 @@ export class ConnectionHandles {
     el.addEventListener("pointermove", (e) => {
       if (!drag) return;
       e.stopPropagation();
+      if (pressLost(e)) return finish(e, true);
       const size = this.view.screenCellSize;
       const vertical = isVertical(h.placement.direction);
       const delta = Math.round((vertical ? e.clientX - drag.x : e.clientY - drag.y) / size);
@@ -119,20 +124,21 @@ export class ConnectionHandles {
       this.layer.preview(h.placement.index, vertical ? delta : 0, vertical ? 0 : delta);
       this.state.setStatus(jaNeighbors.shifting(h.placement.offset + delta));
     });
-    const finish = (e: PointerEvent): void => {
+    // 離したらずらす。pointercancel・捕まえが外れたとき・ボタンを押していない本物の移動では取りやめる（#573）
+    const finish = (e: PointerEvent, cancelled: boolean): void => {
       if (!drag || e.pointerId !== drag.pointerId) return;
       e.stopPropagation();
       const d = drag;
       drag = null;
       if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
-      if (d.delta === 0) {
+      if (cancelled || d.delta === 0) {
         this.layer.preview(h.placement.index, 0, 0);
+        if (cancelled && d.delta !== 0) this.state.setStatus(jaPaint.dragCancelled);
         return;
       }
       void d.ready.then((ok) => this.shift(h.placement, h.placement.offset + d.delta, ok));
     };
-    el.addEventListener("pointerup", finish);
-    el.addEventListener("pointercancel", finish);
+    watchPressEnd(el, finish);
   }
 
   /** 相手のマップを編集用に読み込む（無いマップなら false）。 */

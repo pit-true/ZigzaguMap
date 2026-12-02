@@ -19,6 +19,7 @@ import type { EventEditor } from "./EventEditor";
 import { personsOverLimit } from "./EventLimits";
 import type { EventRef } from "./EventSelection";
 import { eventList, type ListKind } from "./eventModel";
+import { releaseFocusOnPress } from "../../input/pressFocus";
 
 /** コピーしたイベント 1 つ。 */
 interface ClipItem {
@@ -126,7 +127,7 @@ export class EventClipboard {
     };
     const down = (e: PointerEvent): void => {
       if (!this.placing || !view.cellAtAny(e)) return;
-      e.preventDefault(); e.stopPropagation();
+      e.preventDefault(); e.stopPropagation(); releaseFocusOnPress(view.element, e);
       if (e.button === 0) { const cell = view.rawCellAt(e); this.cancel(true); this.pasteAt(cell.x, cell.y); }
       else this.cancel();
     };

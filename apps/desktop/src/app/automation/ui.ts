@@ -73,6 +73,8 @@ export function getField(id: string): Record<string, unknown> {
     enabled: !(el as HTMLInputElement).disabled,
     title: el.title,
     classes: [...el.classList],
+    // フォーカスがあるか（どの種類の部品でも。#573）
+    focused: document.activeElement === el,
   };
   if (el instanceof HTMLSelectElement) {
     out["value"] = el.selectedIndex >= 0 ? el.options[el.selectedIndex]!.text : "";
@@ -83,7 +85,6 @@ export function getField(id: string): Record<string, unknown> {
   } else if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
     out["value"] = el.value;
     out["readOnly"] = el.readOnly;
-    out["focused"] = document.activeElement === el;
   } else {
     out["value"] = el.textContent ?? "";
   }
@@ -93,10 +94,12 @@ export function getField(id: string): Record<string, unknown> {
 /**
  * 部品に値を入れて、人が入力したときと同じイベント（input → change）を送る。
  * コンボは番号（数値）か選択肢の文字列、チェックボックスは true / false。
+ * `focus` が true なら、人がマウスで使ったときと同じく、入れたあともフォーカスを部品に残す（#573）。
  */
-export function setField(id: string, value: unknown): Record<string, unknown> {
+export function setField(id: string, value: unknown, focus = false): Record<string, unknown> {
   const el = findField(id);
   if ((el as HTMLInputElement).disabled) throw new Error(`無効な部品です: ${id}`);
+  if (focus) el.focus();
   if (el instanceof HTMLSelectElement) {
     const index = typeof value === "number" ? value : [...el.options].findIndex((o) => o.text === value);
     if (index < 0 || index >= el.options.length) throw new Error(`選択肢がありません: ${String(value)}`);
@@ -111,8 +114,31 @@ export function setField(id: string, value: unknown): Record<string, unknown> {
     throw new Error(`値を入れられない部品です: ${id}`);
   }
   el.dispatchEvent(new Event("change", { bubbles: true }));
-  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) leave(el);
+  if (!focus && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) leave(el);
   return getField(id);
+}
+
+/** 今フォーカスのある部品（どの種類でも。本文だけでフォーカスが無ければ null。#573）。 */
+export function focusedField(): Record<string, unknown> | null {
+  return elementInfo(document.activeElement);
+}
+
+/** 部品の短い説明（ID・部品名・タグ・INPUT の type）。本文か部品でなければ null。 */
+export function elementInfo(el: Element | null): Record<string, unknown> | null {
+  if (!(el instanceof HTMLElement) || el === document.body) return null;
+  return {
+    id: el.dataset["autoId"] ?? null,
+    amName: el.dataset["amName"] ?? null,
+    tag: el.tagName.toLowerCase(),
+    type: el instanceof HTMLInputElement ? el.type : null,
+  };
+}
+
+/** 部品にフォーカスを入れる（`id` が無ければ、今のフォーカスを外す）。入れたあとのフォーカスを返す。 */
+export function focusField(id: string | null): Record<string, unknown> | null {
+  if (id === null) (document.activeElement as HTMLElement | null)?.blur();
+  else findField(id).focus();
+  return focusedField();
 }
 
 /** 部品を押す。 */

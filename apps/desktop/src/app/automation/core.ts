@@ -5,7 +5,7 @@ import type { App } from "../App";
 import { TAB_ORDER, type TabId } from "../EditorState";
 import { timings } from "../timings";
 import { listDialogs } from "./dialogs";
-import { findField } from "./ui";
+import { elementInfo, findField } from "./ui";
 import { int, settle, str, type AutomationRequest, type CommandTable } from "./registry";
 
 /**
@@ -45,6 +45,8 @@ export function describeState(app: App): unknown {
     settings: s.settings.data,
     profile: app.profileDir,
     title: document.title,
+    /** 今フォーカスのある部品（本文なら null。#573）。 */
+    focus: elementInfo(document.activeElement),
     timings: timings.toJson(),
     jsHeap: jsHeap(),
     /** 開こうとした外部の URL（新しい順。自動操作中はブラウザを開かない）。 */
@@ -64,15 +66,18 @@ async function command(app: App, req: AutomationRequest): Promise<unknown> {
   return null;
 }
 
-function key(_app: App, req: AutomationRequest): null {
+function key(_app: App, req: AutomationRequest): { target: Record<string, unknown> | null; prevented: boolean } {
   // キー操作をまねる（メニューの確認用）。押して離すまでを送る。
-  const init = { key: str(req, "key"), ctrlKey: req["ctrl"] === true, altKey: req["alt"] === true, shiftKey: req["shift"] === true, bubbles: true, cancelable: true };
+  const init = { key: str(req, "key"), ctrlKey: req["ctrl"] === true, metaKey: req["meta"] === true, altKey: req["alt"] === true, shiftKey: req["shift"] === true, bubbles: true, cancelable: true };
   const target = typeof req["id"] === "string" ? findField(req["id"]) : (document.activeElement ?? document.body);
   // `type` に `down` / `up` を付けると押すだけ・離すだけを送る（Ctrl を押している間の表示の確認。#238）
   const type = req["type"];
-  if (type !== "up") target.dispatchEvent(new KeyboardEvent("keydown", init));
+  // 返事: 送った先の部品（本文なら null）と、keydown が取り消されたか（ショートカットなどが受けたか。#573）
+  const sentTo = elementInfo(target);
+  let prevented = false;
+  if (type !== "up") prevented = !target.dispatchEvent(new KeyboardEvent("keydown", init));
   if (type !== "down") target.dispatchEvent(new KeyboardEvent("keyup", init));
-  return null;
+  return { target: sentTo, prevented };
 }
 
 export const coreCommands: CommandTable = {

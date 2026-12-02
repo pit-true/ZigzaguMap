@@ -1,6 +1,8 @@
 import type { EditorState } from "../../app/EditorState";
 import { tabZoom, zoomPatch, type ZoomTab } from "../../app/mapZoom";
 import { MAX_MAP_ZOOM, type MapView } from "./MapView";
+import { releaseFocusOnPress } from "../../input/pressFocus";
+import { pressLost } from "../../input/CellPointer";
 
 /**
  * マップの拡大（#316。Q14 の推奨）: Ctrl＋ホイールで 1〜8 倍（マウスの位置を中心に）、中ボタンのドラッグでスクロール。
@@ -32,6 +34,7 @@ export class MapZoomControls {
         if (e.button !== 1) return;
         e.preventDefault();
         e.stopPropagation();
+        releaseFocusOnPress(el, e);
         try {
           el.setPointerCapture(e.pointerId);
         } catch {
@@ -48,6 +51,7 @@ export class MapZoomControls {
         const d = this.drag;
         if (!d || e.pointerId !== d.pointerId) return;
         e.stopPropagation();
+        if (pressLost(e)) return end(e);
         el.scrollLeft = d.left - (e.clientX - d.x);
         el.scrollTop = d.top - (e.clientY - d.y);
       },
@@ -61,6 +65,7 @@ export class MapZoomControls {
     };
     el.addEventListener("pointerup", end, true);
     el.addEventListener("pointercancel", end, true);
+    el.addEventListener("lostpointercapture", end, true);
     // 中ボタンの自動スクロール（ブラウザの機能）を出さない
     el.addEventListener("mousedown", (e) => {
       if (e.button === 1) e.preventDefault();

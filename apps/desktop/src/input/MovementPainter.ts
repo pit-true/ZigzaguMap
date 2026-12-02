@@ -91,6 +91,17 @@ export class MovementPainter {
           if (this.rect.active) return this.rect.move(cell);
           if (g.button === 0 && this.press === "pencil") for (const c of this.line.next(cell, live.shift)) this.paint(c, true);
         },
+        // 押下が失われたとき（pointercancel など。#573）: 矩形・範囲・シフトは Esc と同じく取りやめる
+        cancel: () => {
+          this.shift.cancel();
+          this.select.cancel();
+          this.rect.cancel();
+          this.cells.pressEnd();
+          this.line.end();
+          this.press = null;
+          if (this.shift.end() || this.select.end(null)) this.redrawLayer();
+          else this.rect.end(null);
+        },
         up: (cell, g) => {
           this.cells.pressEnd();
           this.line.end();

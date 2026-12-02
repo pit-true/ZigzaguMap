@@ -52,11 +52,7 @@ export class SelectMoveTool {
     document.addEventListener("keydown", (e) => {
       if (!matchesKey("drag.cancel", e) || this.state.tab !== this.tab) return;
       if (this.drag) {
-        if (this.drag.cancelled) return;
-        e.preventDefault();
-        this.drag.cancelled = true;
-        this.preview.end();
-        this.state.setStatus(jaPaint.dragCancelled);
+        if (this.cancel()) e.preventDefault();
       } else if (this.rectValue) {
         e.preventDefault();
         this.clear(true);
@@ -74,6 +70,15 @@ export class SelectMoveTool {
   /** 今の選択（自動操作用）。 */
   get rect(): RegionRect | null {
     return this.rectValue;
+  }
+
+  /** ドラッグを取りやめる（Esc と、押下が失われたとき。#573）。取りやめたら true。 */
+  cancel(): boolean {
+    if (!this.drag || this.drag.cancelled) return false;
+    this.drag.cancelled = true;
+    this.preview.end();
+    this.state.setStatus(jaPaint.dragCancelled);
+    return true;
   }
 
   /** ドラッグ中か。 */

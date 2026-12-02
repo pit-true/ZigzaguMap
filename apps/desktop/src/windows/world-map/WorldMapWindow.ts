@@ -27,6 +27,7 @@ import { WorldMapCanvas } from "./WorldMapCanvas";
 import { WorldMapClient } from "./WorldMapClient";
 import { errorText } from "../../util/errors";
 import { matchesKey } from "../../app/keymap";
+import { isTyping } from "../../input/keyGuards";
 
 /**
  * ワールドマップエディターのウィンドウ（AdvanceMap の TWeltkarteForm）。
@@ -353,7 +354,7 @@ export class WorldMapWindow {
    * キーはメインと同じ表（`app/keymap.ts`。#392）から引く。
    */
   private onKey(e: KeyboardEvent): void {
-    const inText = e.target instanceof HTMLInputElement && e.target.type === "text";
+    const inText = isTyping(e);
     if (matchesKey("file.export", e)) {
       e.preventDefault();
       void this.client.exportMaps().catch((err: unknown) => showError(errorText(err), jaWorldMap.error));

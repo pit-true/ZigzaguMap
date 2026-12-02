@@ -1,3 +1,8 @@
+import { releaseFocusOnPress } from "../input/pressFocus";
+
+/** 押下の終わり（離した・取りやめ・捕まえが外れた）。 */
+const ENDS = ["pointerup", "pointercancel", "lostpointercapture"] as const;
+
 /** 左の欄の幅を変える分割バー（ドラッグで幅を変え、離したら `onDone` で知らせる）。 */
 export class Splitter {
   readonly element: HTMLElement;
@@ -12,17 +17,19 @@ export class Splitter {
     this.element.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
+      releaseFocusOnPress(this.element, e);
       this.element.setPointerCapture(e.pointerId);
       const startX = e.clientX;
       const startWidth = target.offsetWidth;
       const move = (ev: PointerEvent): void => this.resize(startWidth + ev.clientX - startX);
+      // 離したとき・取りやめ・捕まえが外れたときに終える（そこまでの幅で決める。#573）
       const up = (): void => {
         this.element.removeEventListener("pointermove", move);
-        this.element.removeEventListener("pointerup", up);
+        for (const type of ENDS) this.element.removeEventListener(type, up);
         onDone(target.offsetWidth);
       };
       this.element.addEventListener("pointermove", move);
-      this.element.addEventListener("pointerup", up);
+      for (const type of ENDS) this.element.addEventListener(type, up);
     });
   }
 

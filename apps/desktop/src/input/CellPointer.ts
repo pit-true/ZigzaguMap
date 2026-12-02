@@ -1,3 +1,5 @@
+import { modalOpen } from "./keyGuards";
+import { releaseFocusOnPress } from "./pressFocus";
 import type { Cell } from "../ui/map/MapView";
 
 /** 押したボタンと修飾キー。 */
@@ -23,11 +25,17 @@ export interface CellPointerHandlers {
   up?(cell: Cell | null, gesture: Gesture): void;
   /** 押していないときのマウス移動（ステータスバー用）。マス目の外なら null。 */
   hover?(cell: Cell | null): void;
+  /** 押下の取りやめ（pointercancel など）。無ければ、マス目の外で離したときと同じく `up(null, gesture)` を呼ぶ。 */
+  cancel?(gesture: Gesture): void;
 }
 
 /**
  * 要素の上のマウス操作をマス目の操作に変える。ドラッグ中は要素の外に出ても追い、
  * 同じマスの上での細かい動きは無視する（AdvanceMap と同じく、通ったマスだけに反応する。線の補間はしない）。
+ *
+ * - 押したときは、ほかの部品に残っているフォーカスを外す（pointerdown を取り消すので、ふつうはフォーカスが動かない。#573）。
+ * - 押下は、全部のボタンを離した pointerup で終える（ボタンを重ねて押しても、押し始めのボタンの操作として終える）。
+ *   pointercancel・ポインタの捕まえが外れたとき（lostpointercapture）・ボタンを押していない本物の移動では取りやめる（`cancel`）。
  */
 export function attachCellPointer(
   element: HTMLElement,
@@ -35,6 +43,7 @@ export function attachCellPointer(
   handlers: CellPointerHandlers,
 ): void {
   let gesture: Gesture | null = null;
+  let pointerId = -1;
   let last: Cell | null = null;
 
   element.addEventListener("pointerdown", (e) => {
@@ -42,6 +51,10 @@ export function attachCellPointer(
     const cell = cellAt(e);
     if (!cell) return;
     e.preventDefault();
+    // 外したフォーカスの欄の値が確定できず、エラーのダイアログが出たときは押下を始めない
+    const modal = modalOpen();
+    releaseFocusOnPress(element, e);
+    if (!modal && modalOpen()) return;
     // 自動操作で作ったイベントは捕まえられないことがあるので、失敗しても続ける。
     try {
       element.setPointerCapture(e.pointerId);
@@ -49,11 +62,23 @@ export function attachCellPointer(
       /* 何もしない */
     }
     gesture = { button: e.button, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey };
+    pointerId = e.pointerId;
     last = cell;
     handlers.down(cell, gesture);
   });
+  /** 押下を終える（`cancelled` なら取りやめ）。 */
+  const end = (e: PointerEvent, cancelled: boolean): void => {
+    if (!gesture || e.pointerId !== pointerId) return;
+    const g = gesture;
+    gesture = null;
+    last = null;
+    if (element.hasPointerCapture(e.pointerId)) element.releasePointerCapture(e.pointerId);
+    if (cancelled && handlers.cancel) handlers.cancel(g);
+    else handlers.up?.(cancelled ? null : cellAt(e), g);
+  };
   element.addEventListener("pointermove", (e) => {
     const cell = cellAt(e);
+    if (gesture && pressLost(e)) end(e, true);
     if (!gesture) {
       handlers.hover?.(cell);
       return;
@@ -63,17 +88,26 @@ export function attachCellPointer(
     last = cell;
     handlers.move?.(cell, gesture, { shift: e.shiftKey });
   });
-  const finish = (e: PointerEvent): void => {
-    if (!gesture || e.button !== gesture.button) return;
-    const g = gesture;
-    gesture = null;
-    last = null;
-    if (element.hasPointerCapture(e.pointerId)) element.releasePointerCapture(e.pointerId);
-    handlers.up?.(cellAt(e), g);
-  };
-  element.addEventListener("pointerup", finish);
-  element.addEventListener("pointercancel", finish);
+  watchPressEnd(element, end);
   element.addEventListener("pointerleave", () => {
     if (!gesture) handlers.hover?.(null);
   });
+}
+
+/**
+ * 押下の終わりを受ける: pointerup（全部のボタンを離したときだけ出る）は `end(e, false)`、
+ * pointercancel と lostpointercapture は `end(e, true)`（取りやめ）。押していないときに来たものは `end` の側で無視する。
+ */
+export function watchPressEnd(element: HTMLElement, end: (e: PointerEvent, cancelled: boolean) => void): void {
+  element.addEventListener("pointerup", (e) => end(e, false));
+  element.addEventListener("pointercancel", (e) => end(e, true));
+  element.addEventListener("lostpointercapture", (e) => end(e, true));
+}
+
+/**
+ * 押下が失われたか（ボタンを押していない本物の移動）。自動操作の合成のイベント（isTrusted が false）は
+ * buttons が 0 のまま動かすことがあるので見ない。
+ */
+export function pressLost(e: PointerEvent): boolean {
+  return e.isTrusted && e.buttons === 0;
 }

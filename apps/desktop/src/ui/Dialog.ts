@@ -132,6 +132,8 @@ export function pressable(defs: readonly PressableButton[]): { buttons: string[]
 /**
  * ダイアログの中のキー操作を受ける（メインのショートカットへ届かないよう止めてから `handler` を呼ぶ）。
  * Esc で `onEscape` を呼ぶ。ほかのキーは `handler` へ渡す。
+ * どのキーも止めるのは、自分で Ctrl+Z などを受けるウィンドウ（スクリプトの一覧など）で、メインの取り消しが二重に走らないようにするため。
+ * 浮いたウィンドウの部品を使ったあとも、マップを押せばフォーカスが外れてメインのショートカットが効く（#573。`input/pressFocus.ts`）。
  */
 export function handleDialogKeys(frame: DialogFrame, onEscape: (() => void) | null, handler?: (e: KeyboardEvent) => void): void {
   frame.box.addEventListener("keydown", (e) => {

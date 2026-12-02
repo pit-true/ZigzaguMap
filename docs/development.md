@@ -108,6 +108,19 @@ scripts\build.cmd test     # cargo test（Rust の単体テスト）
 
 自動操作の入口（テスト用の HTTP の命令）は [docs/automation.md](automation.md)、AdvanceMap との比較テストの回し方は [docs/compare-test.md](compare-test.md) にあります。
 
+### フォーカスと本物の入力のテスト（#573）
+
+自動操作の `mouse`・`key` は合成のイベントなので、押した場所へフォーカスが移る・プルダウンの項目が変わる、といったブラウザの動きは起きません。キーの入力先に関わる確認は 2 つに分けています。
+
+```sh
+python tests/automation/focus_shortcut_check.py --rom <素の BPRJ のコピー> --exe <zigzagumap.exe>
+python tests/automation/real_input_check.py --rom <素の BPRJ のコピー> --exe <zigzagumap.exe> [--cdp-port 47819] [--work <作業フォルダ>]
+```
+
+- `focus_shortcut_check.py`: 自動操作の `focus`・`setField` の `focus: true` で部品にフォーカスを入れてから、マップを押して塗り、`key` の Ctrl+Z・Ctrl+Y で戻るかを見ます。プルダウンの上の 1 文字のキー、文字の入力欄の中の Ctrl+Z、Alt のあと、ボタンの重ね押しのあとも見ます。
+- `real_input_check.py`: exe を WebView2 の remote debugging（DevTools のプロトコル）付きで起動し（環境変数 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<番号>`）、本物と同じマウスとキーの入力を送ります。「プルダウンをクリックで開いて選ぶ → マップをクリックで塗る → Ctrl+Z」で戻ることなどを見ます。CDP のポートは既定で `ZZM_PORTS` の範囲の最後の番号です。WebView2 のデータは `--work`（既定は一時フォルダ）の下の `wv2` に置きます。外の Python の部品は使いません。
+- WebView2 が起動に失敗する環境では、プロセスの `TEMP`・`TMP` を別のフォルダにすると起動することがあります。
+
 ### ツールバーのアイコン
 
 ツールバーのアイコンは 32×32 です。AdvanceMap と同じ意味の絵を `apps/desktop/src/ui/icons.ts` に SVG で書いています。ドット絵のものは次の作り方です。

@@ -25,6 +25,7 @@ import {
   type PlaybackActorState,
 } from "@zigzagumap/core";
 import type { App } from "../../app/App";
+import { isTyping } from "../../input/keyGuards";
 import type { MapView } from "../map/MapView";
 import { drawPlaybackActors } from "../map/PlaybackActors";
 import { actorSpriteSourceFor } from "../map/spriteCanvases";
@@ -35,6 +36,7 @@ import { errorText } from "../../util/errors";
 import { PlaybackProjectData } from "./PlaybackProject";
 import { suggestPathLabel, writePath, type PathDrawMode, type PathDrawResult, type PathDrawTarget } from "./PathDrawWriter";
 import "../../styles/pathDraw.css";
+import { releaseFocusOnPress } from "../../input/pressFocus";
 
 /** 窓を開くときの指定。 */
 export interface PathDrawOptions {
@@ -365,7 +367,7 @@ export class PathDrawPanel {
     const onKey = (e: KeyboardEvent): void => {
       if (!this.frame || e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
-      if (target?.closest("input, select, textarea, [contenteditable=true]")) return;
+      if (isTyping(e)) return;
       // ほかのダイアログ（確認など）が前にあるときは受けない
       if (document.querySelector(".dialog-overlay")) return;
       if (target && this.frame.box.contains(target) && e.key === "Escape") return;
@@ -376,7 +378,7 @@ export class PathDrawPanel {
     for (const view of this.views()) {
       const down = (e: PointerEvent): void => {
         if (!this.frame || e.button !== 0 || !view.cellAtAny(e)) return;
-        e.preventDefault(); e.stopPropagation();
+        e.preventDefault(); e.stopPropagation(); releaseFocusOnPress(view.element, e);
         const cell = view.rawCellAt(e);
         this.dragCell = cell; this.stepTo(cell.x, cell.y);
         const move = (m: PointerEvent): void => {

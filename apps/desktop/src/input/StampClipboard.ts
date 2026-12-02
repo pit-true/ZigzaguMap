@@ -18,7 +18,7 @@ export class StampClipboard {
     private readonly painter: BlockPainter,
   ) {
     document.addEventListener("keydown", (e) => {
-      if (e.defaultPrevented || this.state.tab !== "map" || modalOpen() || isTyping(e.target)) return;
+      if (e.defaultPrevented || this.state.tab !== "map" || modalOpen() || isTyping(e)) return;
       if (matchesKey("stamp.copy", e)) {
         e.preventDefault();
         this.copy();

@@ -3,6 +3,7 @@ import type { EditorState, TabId } from "../../app/EditorState";
 import type { NeighborService } from "../../app/neighbors/NeighborService";
 import { jaViewExtras as t } from "../../i18n/ja.viewExtras";
 import { movementName } from "../../input/MovementPainter";
+import { pressLost, watchPressEnd } from "../../input/CellPointer";
 import { blockAttribute } from "../event/warpCheck";
 import { ctrlPeek } from "./ctrlPeek";
 import type { Cell, MapView } from "./MapView";
@@ -34,9 +35,10 @@ export function installViewExtras(view: MapView, state: EditorState, tab: TabId,
     if (start) state.setStatusInfo("");
     start = null;
   };
-  stage.addEventListener("pointerup", finish);
-  stage.addEventListener("pointercancel", finish);
+  // 全部のボタンを離したとき・取りやめ・捕まえが外れたとき・ボタンを押していない本物の移動で終える（#573）
+  watchPressEnd(stage, finish);
   stage.addEventListener("pointermove", (e) => {
+    if (start && pressLost(e)) finish();
     if (state.tab !== tab || !state.map) return;
     const raw = view.rawCellAt(e);
     if (e.buttons !== 0) {
