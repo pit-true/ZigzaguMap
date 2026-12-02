@@ -3,7 +3,7 @@ import type { EditorState, TabId } from "../../app/EditorState";
 import type { NeighborService } from "../../app/neighbors/NeighborService";
 import { jaViewExtras as t } from "../../i18n/ja.viewExtras";
 import { movementName } from "../../input/MovementPainter";
-import { pressLost, watchPressEnd } from "../../input/CellPointer";
+import { pressLost, watchPressEnd } from "../../input/pressEnd";
 import { blockAttribute } from "../event/warpCheck";
 import { ctrlPeek } from "./ctrlPeek";
 import type { Cell, MapView } from "./MapView";

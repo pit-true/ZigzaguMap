@@ -2,7 +2,7 @@ import type { EditorState } from "../../app/EditorState";
 import { tabZoom, zoomPatch, type ZoomTab } from "../../app/mapZoom";
 import { MAX_MAP_ZOOM, type MapView } from "./MapView";
 import { releaseFocusOnPress } from "../../input/pressFocus";
-import { pressLost } from "../../input/CellPointer";
+import { pressLost } from "../../input/pressEnd";
 
 /**
  * マップの拡大（#316。Q14 の推奨）: Ctrl＋ホイールで 1〜8 倍（マウスの位置を中心に）、中ボタンのドラッグでスクロール。

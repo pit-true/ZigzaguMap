@@ -1,5 +1,5 @@
-import { modalOpen } from "./keyGuards";
-import { releaseFocusOnPress } from "./pressFocus";
+import { pressLost, watchPressEnd } from "./pressEnd";
+import { releaseFocusForPress } from "./pressFocus";
 import type { Cell } from "../ui/map/MapView";
 
 /** 押したボタンと修飾キー。 */
@@ -51,10 +51,7 @@ export function attachCellPointer(
     const cell = cellAt(e);
     if (!cell) return;
     e.preventDefault();
-    // 外したフォーカスの欄の値が確定できず、エラーのダイアログが出たときは押下を始めない
-    const modal = modalOpen();
-    releaseFocusOnPress(element, e);
-    if (!modal && modalOpen()) return;
+    if (!releaseFocusForPress(element, e)) return;
     // 自動操作で作ったイベントは捕まえられないことがあるので、失敗しても続ける。
     try {
       element.setPointerCapture(e.pointerId);
@@ -92,22 +89,4 @@ export function attachCellPointer(
   element.addEventListener("pointerleave", () => {
     if (!gesture) handlers.hover?.(null);
   });
-}
-
-/**
- * 押下の終わりを受ける: pointerup（全部のボタンを離したときだけ出る）は `end(e, false)`、
- * pointercancel と lostpointercapture は `end(e, true)`（取りやめ）。押していないときに来たものは `end` の側で無視する。
- */
-export function watchPressEnd(element: HTMLElement, end: (e: PointerEvent, cancelled: boolean) => void): void {
-  element.addEventListener("pointerup", (e) => end(e, false));
-  element.addEventListener("pointercancel", (e) => end(e, true));
-  element.addEventListener("lostpointercapture", (e) => end(e, true));
-}
-
-/**
- * 押下が失われたか（ボタンを押していない本物の移動）。自動操作の合成のイベント（isTrusted が false）は
- * buttons が 0 のまま動かすことがあるので見ない。
- */
-export function pressLost(e: PointerEvent): boolean {
-  return e.isTrusted && e.buttons === 0;
 }

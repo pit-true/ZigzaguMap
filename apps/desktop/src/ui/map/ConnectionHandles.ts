@@ -3,7 +3,7 @@ import type { EditorState } from "../../app/EditorState";
 import type { NeighborService } from "../../app/neighbors/NeighborService";
 import { jaNeighbors } from "../../i18n/ja.neighbors";
 import { jaPaint } from "../../i18n/ja.paint";
-import { pressLost, watchPressEnd } from "../../input/CellPointer";
+import { pressLost, watchPressEnd } from "../../input/pressEnd";
 import { releaseFocusOnPress } from "../../input/pressFocus";
 import { showEditError } from "../form/inputErrors";
 import type { MapView } from "./MapView";

@@ -6,7 +6,7 @@
   `Input.dispatchKeyEvent` で本物と同じ入力を送る（自動操作の `mouse`・`key` は合成のイベントなので、
   押した場所へフォーカスが移る・プルダウンの項目が変わる、といったブラウザの動きを確かめられない）。
 - 外の Python の部品は使わない（WebSocket は下の `WebSocket` で最小限だけ書いた）。
-- CDP のポートは `--cdp-port`（既定は ZZM_PORTS の範囲の最後の番号）。WebView2 のデータは `--work` の下の wv2。
+- CDP のポートは `--cdp-port`（既定は ZZM_PORTS の範囲の最後の番号。自動操作のポートはこの番号を避けて選ぶ）。WebView2 のデータは `--work` の下の wv2。
 - 見ること:
   - ブラシの大きさのプルダウンをクリックで開いて矢印と Enter で選ぶ → マップをクリックで塗る → Ctrl+Z で戻る → Ctrl+Y でまた塗られる。
     開いて Esc で閉じただけ、形のプルダウン、スマートパスのチェックをクリックしたあとも同じ。
@@ -14,6 +14,10 @@
   - 文字の入力欄の中の Ctrl+Z はマップを戻さない。
   - Alt を単独で押したあと: マップをクリックして塗り、Ctrl+Z で戻る（メニューが開かない）。
   - 左を押したまま右を押し、左・右の順に離したあと、ボタンを押さずに動かしても描かれない。
+  - Alt を単独で押したあとマップをクリックすると、メニューのキー操作の状態が解け、修飾なしの B が道具の切り替えになる。
+    Alt+ドラッグ（入れ替え）のあとに Alt を離しても、メニューはキー操作の状態にならない。
+  - 透明度の小さなウィンドウのスライダーをクリックで使ったあとも、マップをクリックすれば Ctrl+Z・Ctrl+Y が効く。
+  - Ctrl+ドラッグの矩形塗りの途中で pointercancel・lostpointercapture が来たら、取りやめになる（マップも履歴も変わらない）。
 """
 from __future__ import annotations
 
@@ -32,6 +36,7 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import zz  # noqa: E402
 from zz import PORTS, Zigzagu  # noqa: E402
 
 failures: list[str] = []
@@ -144,13 +149,19 @@ class Cdp:
     def js(self, expr: str):
         return self.send("Runtime.evaluate", expression=expr, returnByValue=True, awaitPromise=True)["result"].get("value")
 
-    def mouse(self, kind: str, x: float, y: float, button: str = "none", click: int = 0) -> None:
+    def mouse(self, kind: str, x: float, y: float, button: str = "none", click: int = 0, modifiers: int = 0) -> None:
         bit = {"left": 1, "right": 2, "middle": 4}.get(button, 0)
         if kind == "mousePressed":
             self.buttons |= bit
         elif kind == "mouseReleased":
             self.buttons &= ~bit
-        self.send("Input.dispatchMouseEvent", type=kind, x=x, y=y, button=button, buttons=self.buttons, clickCount=click)
+        self.send("Input.dispatchMouseEvent", type=kind, x=x, y=y, button=button, buttons=self.buttons, clickCount=click, modifiers=modifiers)
+
+    def modifier(self, kind: str, name: str) -> None:
+        """修飾キーだけを押す・離す（kind は rawKeyDown か keyUp）。"""
+        code, vk, bit = {"Alt": ("AltLeft", 18, 1), "Control": ("ControlLeft", 17, 2)}[name]
+        self.send("Input.dispatchKeyEvent", type=kind, key=name, code=code, windowsVirtualKeyCode=vk, nativeVirtualKeyCode=vk,
+                  modifiers=bit if kind == "rawKeyDown" else 0)
 
     def click(self, x: float, y: float) -> None:
         self.mouse("mouseMoved", x, y)
@@ -336,6 +347,97 @@ def run(z: Zigzagu, c: Cdp) -> None:
     time.sleep(0.2)
     check(cells() == before, "Ctrl+Z で戻る")
 
+    menu_active = lambda: c.js("!!document.querySelector('.menu-top.active')")  # noqa: E731
+
+    print("== Alt のあとマップをクリックすると、メニューの状態が解ける（Ctrl+Z を挟まない）", flush=True)
+    c.key("n", "KeyN", 78, text="n")
+    z.call({"cmd": "selectBlock", "block": BLOCK})
+    h0 = z.call({"cmd": "state"})["history"]
+    c.alt_alone()
+    time.sleep(0.1)
+    check(menu_active(), "Alt を単独で押すとメニューがキー操作の状態になる")
+    c.click(*cell(12, 14))
+    time.sleep(0.2)
+    check(not menu_active(), "マップのクリックでメニューのキー操作の状態が解ける")
+    c.key("b", "KeyB", 66, text="b")
+    time.sleep(0.1)
+    check(z.call({"cmd": "tool.state"}).get("tool") == "fill", "そのあとの修飾なしの B は道具の切り替えになる")
+    check(not z.call({"cmd": "state"})["dialogs"], "ダイアログが出ていない")
+    c.key("n", "KeyN", 78, text="n")
+    while z.call({"cmd": "state"})["history"] > h0:
+        z.call({"cmd": "undo"})
+    # mousedown を伴わない pointerdown だけでも解ける（MenuBar の pointerdown の capture。マップの面は mousedown が出ない）
+    c.alt_alone()
+    time.sleep(0.1)
+    c.js("document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));true")
+    check(not menu_active(), "メニューの外の pointerdown だけでもキー操作の状態が解ける")
+    c.key("Escape", "Escape", 27)
+
+    print("== Alt+ドラッグ（入れ替え）のあとに Alt を離しても、メニューの状態にならない", flush=True)
+    h0 = z.call({"cmd": "state"})["history"]
+    (ax, ay), (bx, by) = cell(4, 4), cell(7, 4)
+    c.modifier("rawKeyDown", "Alt")
+    c.mouse("mouseMoved", ax, ay, modifiers=1)
+    c.mouse("mousePressed", ax, ay, "left", 1, modifiers=1)
+    c.mouse("mouseMoved", bx, by, modifiers=1)
+    c.mouse("mouseReleased", bx, by, "left", 1, modifiers=1)
+    c.modifier("keyUp", "Alt")
+    time.sleep(0.2)
+    check(not menu_active(), "Alt+ドラッグのあと、メニューはキー操作の状態にならない")
+    c.key("b", "KeyB", 66, text="b")
+    time.sleep(0.1)
+    check(z.call({"cmd": "tool.state"}).get("tool") == "fill", "そのあとの B は道具の切り替えになる（メニューに取られない）")
+    c.key("n", "KeyN", 78, text="n")
+    c.key("Escape", "Escape", 27)
+    while z.call({"cmd": "state"})["history"] > h0:
+        z.call({"cmd": "undo"})
+
+    print("== 浮いたウィンドウ（透明度のスライダー）を本物のクリックで使ったあと", flush=True)
+    z.call({"cmd": "action", "id": "view.opacity"})
+    time.sleep(0.3)
+    slider = center("[data-auto-id='view.opacity.slider']")
+    check(slider is not None, "透明度のウィンドウが開く")
+    if slider:
+        c.click(*slider)
+        time.sleep(0.2)
+        check(active() == "view.opacity.slider", f"スライダーをクリックするとフォーカスが入る（{active()}）")
+        c.key("ArrowLeft", "ArrowLeft", 37)
+        time.sleep(0.1)
+        paint_undo("透明度のスライダー", (10, 12), "view.opacity.slider")
+        z.call({"cmd": "click", "id": "view.opacity.close"})
+        time.sleep(0.2)
+
+    print("== 押下の途中の pointercancel・lostpointercapture（矩形塗りは取りやめ）", flush=True)
+    c.js("window.__zzPid=null;document.addEventListener('pointerdown',e=>{window.__zzPid=e.pointerId},true);true")
+    for name, script in (
+        ("pointercancel", "(()=>{const p=window.__zzPid;const el=document.elementFromPoint(%f,%f);"
+                          "el.dispatchEvent(new PointerEvent('pointercancel',{pointerId:p,bubbles:true}));return p})()"),
+        # CDP の入力では捕まえが付かないことがあるので、外れたときのイベントをこちらで送る
+        ("lostpointercapture", "(()=>{const p=window.__zzPid;const el=document.elementFromPoint(%f,%f);"
+                               "el.dispatchEvent(new PointerEvent('lostpointercapture',{pointerId:p,bubbles:true}));return p})()"),
+    ):
+        z.call({"cmd": "selectBlock", "block": BLOCK})
+        h0 = z.call({"cmd": "state"})["history"]
+        before = cells()
+        (sx, sy), (ex, ey) = cell(3, 6), cell(8, 9)
+        c.modifier("rawKeyDown", "Control")
+        c.mouse("mouseMoved", sx, sy, modifiers=2)
+        c.mouse("mousePressed", sx, sy, "left", 1, modifiers=2)
+        c.mouse("mouseMoved", ex, ey, modifiers=2)
+        time.sleep(0.1)
+        got = c.js(script % (ex, ey))
+        check(got is not None, f"{name}: ドラッグ中に送れる（{got}）")
+        c.mouse("mouseReleased", ex, ey, "left", 1, modifiers=2)
+        c.modifier("keyUp", "Control")
+        time.sleep(0.2)
+        check(cells() == before, f"{name}: 矩形塗りは取りやめになり、マップは変わらない")
+        check(z.call({"cmd": "state"})["history"] == h0, f"{name}: 履歴も増えない")
+        c.mouse("mouseMoved", *cell(12, 9))
+        time.sleep(0.1)
+        check(cells() == before, f"{name}: そのあと動かしても描かれない")
+        while z.call({"cmd": "state"})["history"] > h0:
+            z.call({"cmd": "undo"})
+
 
 def main() -> None:
     ap = argparse.ArgumentParser()
@@ -344,6 +446,17 @@ def main() -> None:
     ap.add_argument("--cdp-port", type=int, default=PORTS[1])
     ap.add_argument("--work")
     a = ap.parse_args()
+    # 自動操作のポート（zz.free_port）が CDP のポートとぶつからないよう、CDP のポートを範囲から外す
+    if PORTS[0] <= a.cdp_port <= PORTS[1]:
+        lo, hi = (PORTS[0], a.cdp_port - 1) if a.cdp_port > PORTS[0] else (PORTS[0] + 1, PORTS[1])
+        zz.free_port = lambda lo=lo, hi=hi, f=zz.free_port: f(lo, hi)
+    probe = socket.socket()
+    try:
+        probe.bind(("127.0.0.1", a.cdp_port))
+    except OSError:
+        raise SystemExit(f"CDP のポート {a.cdp_port} は使用中です（--cdp-port で変えてください）")
+    finally:
+        probe.close()
     with tempfile.TemporaryDirectory(prefix="zzm-real-", ignore_cleanup_errors=True) as tmp:
         work = pathlib.Path(a.work) if a.work else pathlib.Path(tmp)
         work.mkdir(parents=True, exist_ok=True)

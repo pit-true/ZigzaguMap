@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { inputKind, keyBelongsToControl, type ControlKind, type KeyInfo } from "../src/input/keyOwner";
-import { focusTargetOf, movePressFocus, type FocusNode } from "../src/input/pressFocus";
+import { focusTargetOf, movePressFocus, pressAfterFocus, type FocusNode } from "../src/input/pressFocus";
+import { pressLost } from "../src/input/pressEnd";
 
 // #573: キーを部品に任せるか（ショートカットに使わないか）の決まりと、pointerdown を取り消す面を押したときのフォーカスの動き。
 
@@ -19,7 +20,7 @@ describe("inputKind", () => {
 });
 
 describe("keyBelongsToControl", () => {
-  const shortcuts: KeyInfo[] = [ctrl("z"), ctrl("y"), key("z", { ctrlKey: true, metaKey: false }), key("z", { metaKey: true }), ctrl("s"), ctrl("c"), ctrl("v"), ctrl("d")];
+  const shortcuts: KeyInfo[] = [ctrl("z"), ctrl("y"), key("z", { metaKey: true }), key("Z", { ctrlKey: true, metaKey: true }), ctrl("s"), ctrl("c"), ctrl("v"), ctrl("d")];
   const plain: KeyInfo[] = ["n", "b", "s", "m", "[", "]", "p", "v", "c", "Delete", "ArrowDown", "ArrowUp", "a", "F5"].map((k) => key(k));
 
   it("文字を打つ欄では、Ctrl 付きも含めてどのキーも欄に任せる", () => {
@@ -29,8 +30,8 @@ describe("keyBelongsToControl", () => {
   it("プルダウンでは、Ctrl か Meta の付いたキーだけショートカットに使う", () => {
     for (const k of shortcuts) expect(keyBelongsToControl("select", k)).toBe(false);
     for (const k of plain) expect(keyBelongsToControl("select", k)).toBe(true);
-    // Shift だけでは修飾に数えない（Shift+文字も項目の選択に使う）
-    expect(keyBelongsToControl("select", key("N", { shiftKey: true } as Partial<KeyInfo>))).toBe(true);
+    // Alt は修飾に数えない（Alt+↓ でプルダウンを開く）
+    expect(keyBelongsToControl("select", key("ArrowDown", { altKey: true }))).toBe(true);
   });
 
   it("チェック・ラジオ・ボタン・スライダーは入力欄に数えないが、その部品が使うキーは任せる", () => {
@@ -137,5 +138,32 @@ describe("movePressFocus", () => {
     (button as unknown as { disabled: boolean }).disabled = true;
     const inner = button.child(new Fake("inner"));
     expect(focusTargetOf(inner)).toBe(null);
+  });
+});
+
+describe("pressAfterFocus", () => {
+  it("フォーカスを外しても何も出なければ、押下を続ける", () => {
+    let moved = 0;
+    expect(pressAfterFocus(() => false, () => moved++)).toBe(true);
+    expect(moved).toBe(1);
+  });
+
+  it("外した欄の値が確定できず、エラーのダイアログが出たら押下を始めない", () => {
+    let open = false;
+    expect(pressAfterFocus(() => open, () => (open = true))).toBe(false);
+  });
+
+  it("前からダイアログが開いていたときは、それを理由に止めない", () => {
+    expect(pressAfterFocus(() => true, () => undefined)).toBe(true);
+  });
+});
+
+describe("pressLost", () => {
+  const ev = (isTrusted: boolean, buttons: number) => ({ isTrusted, buttons }) as PointerEvent;
+  it("ボタンを押していない本物の移動だけを、押下が失われたとみなす", () => {
+    expect(pressLost(ev(true, 0))).toBe(true);
+    expect(pressLost(ev(true, 1))).toBe(false);
+    // 自動操作の合成のイベントは buttons が 0 のことがあるので見ない
+    expect(pressLost(ev(false, 0))).toBe(false);
   });
 });

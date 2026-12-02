@@ -1,7 +1,6 @@
 import type { MapView } from "../map/MapView";
-import { pressLost, watchPressEnd } from "../../input/CellPointer";
-import { releaseFocusOnPress } from "../../input/pressFocus";
-import { modalOpen } from "../../input/keyGuards";
+import { pressLost, watchPressEnd } from "../../input/pressEnd";
+import { releaseFocusForPress } from "../../input/pressFocus";
 
 /** マス（マップの外も含む。左・上の外は負の値）。 */
 export interface RawCell {
@@ -53,10 +52,7 @@ export class EventMapInput {
       const cell = this.cellAt(e);
       if (!cell || !this.inside(cell)) return;
       e.preventDefault();
-      // 外したフォーカスの欄の値が確定できず、エラーのダイアログが出たときは押さない
-      const modal = modalOpen();
-      releaseFocusOnPress(stage, e);
-      if (!modal && modalOpen()) return;
+      if (!releaseFocusForPress(stage, e)) return;
       if (!handlers.press(cell, { button: e.button, shift: e.shiftKey })) return;
       // 自動操作で作ったイベントは捕まえられないことがあるので、失敗しても続ける。
       try {

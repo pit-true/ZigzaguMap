@@ -37,6 +37,7 @@ import { PlaybackProjectData } from "./PlaybackProject";
 import { suggestPathLabel, writePath, type PathDrawMode, type PathDrawResult, type PathDrawTarget } from "./PathDrawWriter";
 import "../../styles/pathDraw.css";
 import { releaseFocusOnPress } from "../../input/pressFocus";
+import { pressLost, watchPressEnd } from "../../input/pressEnd";
 
 /** 窓を開くときの指定。 */
 export interface PathDrawOptions {
@@ -381,12 +382,24 @@ export class PathDrawPanel {
         e.preventDefault(); e.stopPropagation(); releaseFocusOnPress(view.element, e);
         const cell = view.rawCellAt(e);
         this.dragCell = cell; this.stepTo(cell.x, cell.y);
+        // 全部のボタンを離した pointerup で終える。pointercancel・捕まえが外れたとき・ボタンを押していない本物の移動でも終える
+        // （#573。なぞった分はそのまま残す）
+        const pointerId = e.pointerId;
         const move = (m: PointerEvent): void => {
+          if (m.pointerId !== pointerId) return;
+          if (pressLost(m)) return up(m);
           const c = view.rawCellAt(m);
           if (this.dragCell && (c.x !== this.dragCell.x || c.y !== this.dragCell.y)) { this.dragCell = c; this.stepTo(c.x, c.y); }
         };
-        const up = (): void => { this.dragCell = null; window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true); };
-        window.addEventListener("pointermove", move, true); window.addEventListener("pointerup", up, true);
+        const up = (m: PointerEvent): void => {
+          if (m.pointerId !== pointerId) return;
+          this.dragCell = null; window.removeEventListener("pointermove", move, true); unwatch();
+          if (view.element.hasPointerCapture(pointerId)) view.element.releasePointerCapture(pointerId);
+        };
+        window.addEventListener("pointermove", move, true);
+        const unwatch = watchPressEnd(window, up, true);
+        // ウィンドウの外で離しても pointerup を受けられるよう捕まえる（自動操作のイベントは捕まえられないことがある）
+        try { view.element.setPointerCapture(pointerId); } catch { /* 何もしない */ }
       };
       // マップの道具（描く・イベントを動かす）より先に受ける
       const swallow = (e: MouseEvent): void => { if (this.frame && e.button === 0 && view.cellAtAny(e)) e.stopPropagation(); };

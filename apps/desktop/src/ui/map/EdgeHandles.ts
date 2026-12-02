@@ -1,7 +1,7 @@
 import type { Side } from "@zigzagumap/core";
 import type { EditorState } from "../../app/EditorState";
 import { jaNeighbors } from "../../i18n/ja.neighbors";
-import { pressLost, watchPressEnd } from "../../input/CellPointer";
+import { pressLost, watchPressEnd } from "../../input/pressEnd";
 import { releaseFocusOnPress } from "../../input/pressFocus";
 import type { EdgeMenu } from "../connection/EdgeMenu";
 import { clampEdgeAmount, type EdgeResize } from "../connection/EdgeResize";

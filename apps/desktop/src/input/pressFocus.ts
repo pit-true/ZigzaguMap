@@ -8,6 +8,7 @@
  * - 無ければ、ほかの部品に残っているフォーカスを外す（文字の入力欄の値は、ほかの場所を押したときと同じく change で確定する）。
  * - 今のフォーカスが押した面の中の部品なら、そのままにする（仮の主人公のつまみの矢印キーなど）。
  */
+import { modalOpen } from "./keyGuards";
 
 /** フォーカスを見るのに使う要素の形（テストで DOM の無いものを渡せるよう、使う所だけにしている）。 */
 export interface FocusNode {
@@ -53,4 +54,19 @@ export function movePressFocus(surface: FocusNode, target: FocusNode | null, act
 export function releaseFocusOnPress(surface: HTMLElement, e: Event): void {
   const node = (el: unknown): FocusNode | null => (el instanceof HTMLElement ? (el as unknown as FocusNode) : null);
   movePressFocus(node(surface)!, node(e.target), node(document.activeElement), node(document.body));
+}
+
+/**
+ * フォーカスを動かしてから、その押下を続けてよいかを返す。外した欄の値が確定できず、エラーのダイアログが
+ * 出たときは false（押下を始めない）。`dialogOpen` は後ろを覆うダイアログが開いているか（ふつうは keyGuards の modalOpen）。
+ */
+export function pressAfterFocus(dialogOpen: () => boolean, move: () => void): boolean {
+  const before = dialogOpen();
+  move();
+  return before || !dialogOpen();
+}
+
+/** `releaseFocusOnPress` を呼び、押下を続けてよいかを返す（`pressAfterFocus`）。 */
+export function releaseFocusForPress(surface: HTMLElement, e: Event): boolean {
+  return pressAfterFocus(modalOpen, () => releaseFocusOnPress(surface, e));
 }

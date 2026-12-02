@@ -54,7 +54,10 @@ export class MenuBar {
     });
     // メニューの外を押したら閉じる。マップのように pointerdown を取り消す面では mousedown が出ないので、
     // pointerdown（capture）でも見る（#573。押したものは取り消さない）
+    // Alt を押したままのクリック（Alt+ドラッグの入れ替えなど）のあとに Alt を離しても、メニューのキー操作の状態にしない
+    // （Windows のメニューと同じ）
     const outside = (e: Event): void => {
+      this.altAlone = false;
       if (this.topIndex < 0) return;
       const t = e.target as Node;
       if (!this.element.contains(t) && !this.layer.contains(t)) this.close();
